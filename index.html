@@ -3727,9 +3727,9 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
     .chip{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:2px;font-size:8px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border:1px solid #bbb;color:#333;}
     .chip-prod{border-color:#888;color:#000;}
     .meas-photos{display:flex;gap:5px;flex-wrap:wrap;}
-    .meas-photo-thumb{width:130px;border:1px solid #bbb;border-radius:3px;overflow:hidden;position:relative;background:#eee;}
-    .meas-photo-thumb img{width:100%;height:auto;display:block;object-fit:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-    .meas-photo-thumb.empty{height:97px;background:#f5f5f5;font-size:10px;color:#aaa;display:flex;align-items:center;justify-content:center;}
+    .meas-photo-thumb{width:192px;border:1px solid #bbb;border-radius:3px;overflow:hidden;position:relative;background:#eee;}
+    .meas-photo-thumb img{width:100%;height:auto;min-height:144px;display:block;object-fit:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    .meas-photo-thumb.empty{height:144px;background:#f5f5f5;font-size:10px;color:#aaa;display:flex;align-items:center;justify-content:center;}
     .photo-lbl{position:absolute;bottom:0;left:0;right:0;font-size:7px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:3px 4px;background:rgba(0,0,0,.5);color:#fff;}
     .meas-note{font-size:11px;color:#555;font-style:italic;margin-top:5px;padding:5px 8px;background:#f9f9f9;border-left:3px solid #ccc;border-radius:2px;line-height:1.5;}
     .meas-warn{font-size:10px;font-weight:700;color:#c00;background:#fff5f5;border:1px solid #f5c6c6;border-radius:3px;padding:3px 7px;margin-top:4px;display:inline-block;}
@@ -3768,48 +3768,8 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
       ${_cn.colorExt?`<div style="font-size:10px;color:#333;"><span style="font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#888;font-size:8px;">EXT </span>${_cn.colorExt}</div>`:''}
       ${_cn.colorInt?`<div style="font-size:10px;color:#333;"><span style="font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#888;font-size:8px;">INT </span>${_cn.colorInt}</div>`:''}
     </div>`:''}
-    ${arr.some(m=>!m.loc||!m.w||!m.h||!m.prodType)?`<div style="background:#fff8e1;border-bottom:1px solid #ffe082;padding:8px 28px;font-size:10px;font-weight:700;color:#b26a00;">⚠ Some units have missing information — review before submitting</div>`:''}
-    <div class="sh"><span class="sh-t">Measurements</span><span class="sh-t">${arr.length} of 40 max</span></div>
-    ${rows}
     ${(()=>{
-      var pmq=(_cn&&_cn.pmq)||{};
-      var hasAny=Object.values(pmq).some(function(v){return v&&v.trim();});
-      if(!hasAny) return '';
-      var row=function(lbl,val,flag){
-        if(!val||!val.trim()) return '';
-        var hi=(flag&&val.toLowerCase().indexOf('yes')===0)?'style="font-weight:700;color:#c00;"':'';
-        return '<div class="pmq-field"><div class="pmq-lbl">'+lbl+'</div><div class="pmq-val" '+hi+'>'+val+'</div></div>';
-      };
-      return `<div style="border-top:2px solid #000;padding:14px 28px;page-break-inside:avoid;break-inside:avoid;">
-        <div style="font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#888;margin-bottom:12px;">Site Questionnaire</div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px 20px;font-size:9px;">
-          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin-bottom:2px;">Site &amp; Access</div>
-          ${row('Height off ground',pmq.height)}
-          ${row('Access / Staging',pmq.access)}
-          ${row('Scaffolding',pmq.scaffold)}
-          ${row('Extra hands',pmq.extrahands)}
-          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">House</div>
-          ${row('Built before 1978',pmq.pre78,true)}
-          ${row('Wall type',pmq.walltype)}
-          ${row('Exterior cladding',pmq.cladding)}
-          ${row('Any rot',pmq.rot,true)}
-          ${row('Aluminum wrap',pmq.alwrap,true)}
-          ${row('Customer home during install',pmq.homeDuring)}
-          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">In The Way</div>
-          ${row('Blinds / curtains',pmq.blinds,true)}
-          ${row('Alarm sensors',pmq.alarm,true)}
-          ${row('Plants / furniture',pmq.furniture,true)}
-          ${pmq.otherTrades?row('Other trades',pmq.otherTrades):''}
-          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">Trim &amp; Finish</div>
-          ${row('Caulk color',pmq.caulkColor)}
-          ${row('Interior trim',pmq.trimProfile)}
-          ${row('Exterior trim',pmq.extTrimProfile)}
-        </div>
-        ${pmq.constrNotes?`<div style="margin-top:10px;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;">Construction Notes</div><div style="margin-top:4px;font-size:10px;color:#333;font-style:italic;padding:7px 10px;background:#f5f5f5;border-left:3px solid #bbb;border-radius:2px;line-height:1.6;">${pmq.constrNotes.replace(/</g,'&lt;').replace(/\n/g,'<br>')}</div>`:''}
-      </div>`;
-    })()}
-    ${(()=>{
-      // Find a Field Studio project linked to this contact
+      // FLOOR PLAN — shown before questionnaire and measurements
       var fpHtml = '';
       try{
         var allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
@@ -3875,7 +3835,7 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
             floorSvgs += '</g></svg></div>';
           });
           if(floorSvgs){
-            fpHtml = '<div style="border-top:2px solid #000;padding:14px 28px;page-break-inside:avoid;break-inside:avoid;">'
+            fpHtml = '<div style="border-top:2px solid #000;padding:14px 28px;page-break-before:always;">'
               +'<div style="font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#888;margin-bottom:12px;">Floor Plan — '+(proj.name||'Field Studio Project')+'</div>'
               +floorSvgs
               +'</div>';
@@ -3884,6 +3844,47 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
       }catch(e){}
       return fpHtml;
     })()}
+    ${(()=>{
+      // QUESTIONNAIRE — shown after floor plan, before measurements
+      var pmq=(_cn&&_cn.pmq)||{};
+      var hasAny=Object.values(pmq).some(function(v){return v&&v.trim();});
+      if(!hasAny) return '';
+      var row=function(lbl,val,flag){
+        if(!val||!val.trim()) return '';
+        var hi=(flag&&val.toLowerCase().indexOf('yes')===0)?'style="font-weight:700;color:#c00;"':'';
+        return '<div class="pmq-field"><div class="pmq-lbl">'+lbl+'</div><div class="pmq-val" '+hi+'>'+val+'</div></div>';
+      };
+      return `<div style="border-top:2px solid #000;padding:14px 28px;page-break-inside:avoid;break-inside:avoid;">
+        <div style="font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#888;margin-bottom:12px;">Site Questionnaire</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px 20px;font-size:9px;">
+          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin-bottom:2px;">Site &amp; Access</div>
+          ${row('Height off ground',pmq.height)}
+          ${row('Access / Staging',pmq.access)}
+          ${row('Scaffolding',pmq.scaffold)}
+          ${row('Extra hands',pmq.extrahands)}
+          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">House</div>
+          ${row('Built before 1978',pmq.pre78,true)}
+          ${row('Wall type',pmq.walltype)}
+          ${row('Exterior cladding',pmq.cladding)}
+          ${row('Any rot',pmq.rot,true)}
+          ${row('Aluminum wrap',pmq.alwrap,true)}
+          ${row('Customer home during install',pmq.homeDuring)}
+          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">In The Way</div>
+          ${row('Blinds / curtains',pmq.blinds,true)}
+          ${row('Alarm sensors',pmq.alarm,true)}
+          ${row('Plants / furniture',pmq.furniture,true)}
+          ${pmq.otherTrades?row('Other trades',pmq.otherTrades):''}
+          <div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;grid-column:1/-1;margin:8px 0 2px;">Trim &amp; Finish</div>
+          ${row('Caulk color',pmq.caulkColor)}
+          ${row('Interior trim',pmq.trimProfile)}
+          ${row('Exterior trim',pmq.extTrimProfile)}
+        </div>
+        ${pmq.constrNotes?`<div style="margin-top:10px;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;">Construction Notes</div><div style="margin-top:4px;font-size:10px;color:#333;font-style:italic;padding:7px 10px;background:#f5f5f5;border-left:3px solid #bbb;border-radius:2px;line-height:1.6;">${pmq.constrNotes.replace(/</g,'&lt;').replace(/\n/g,'<br>')}</div>`:''}
+      </div>`;
+    })()}
+    ${arr.some(m=>!m.loc||!m.w||!m.h||!m.prodType)?`<div style="background:#fff8e1;border-bottom:1px solid #ffe082;padding:8px 28px;font-size:10px;font-weight:700;color:#b26a00;">⚠ Some units have missing information — review before submitting</div>`:''}
+    <div class="sh"><span class="sh-t">Measurements</span><span class="sh-t">${arr.length} of 40 max</span></div>
+    ${rows}
     <div class="footer">
       <span class="footer-note">Asheville Window &amp; Door Sales Hub</span>
       <span class="footer-total">${arr.length} unit${arr.length!==1?'s':''} · ${arr.reduce((s,m)=>s+(parseInt(m.qty)||1),0)} total windows/doors</span>
