@@ -3726,9 +3726,9 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
     .meas-chips{display:flex;flex-direction:column;gap:4px;align-items:flex-end;padding-top:2px;flex-shrink:0;}
     .chip{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:2px;font-size:8px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border:1px solid #bbb;color:#333;}
     .chip-prod{border-color:#888;color:#000;}
-    .meas-photos{display:flex;gap:5px;flex-wrap:wrap;}
-    .meas-photo-thumb{width:192px;border:1px solid #bbb;border-radius:3px;overflow:hidden;position:relative;background:#eee;}
-    .meas-photo-thumb img{width:100%;height:auto;min-height:144px;display:block;object-fit:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    .meas-photos{display:flex;gap:5px;}
+    .meas-photo-thumb{flex:1;min-width:0;border:1px solid #bbb;border-radius:3px;overflow:hidden;position:relative;background:#eee;}
+    .meas-photo-thumb img{width:100%;height:144px;display:block;object-fit:cover;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
     .meas-photo-thumb.empty{height:144px;background:#f5f5f5;font-size:10px;color:#aaa;display:flex;align-items:center;justify-content:center;}
     .photo-lbl{position:absolute;bottom:0;left:0;right:0;font-size:7px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;text-align:center;padding:3px 4px;background:rgba(0,0,0,.5);color:#fff;}
     .meas-note{font-size:11px;color:#555;font-style:italic;margin-top:5px;padding:5px 8px;background:#f9f9f9;border-left:3px solid #ccc;border-radius:2px;line-height:1.5;}
@@ -3736,6 +3736,7 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
     .footer{border-top:2px solid #000;padding:10px 28px 16px;display:flex;justify-content:space-between;page-break-inside:avoid;break-inside:avoid;}
     .footer-note,.footer-total{font-size:9px;color:#666;}
     .footer-total{font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#333;}
+    @media print{body{padding:0;}@page{margin:10mm;}.report{max-width:100%;border:none;}}
     .pmq-field{display:flex;flex-direction:column;gap:1px;margin-bottom:3px;}
     .pmq-lbl{font-size:7px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#999;}
     .pmq-val{font-size:9px;font-weight:600;color:#000;}
@@ -3829,7 +3830,7 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
             });
             var floorLabel = floorNames[floorIdx]||('Floor '+(floorIdx+1));
             floorSvgs += '<div style="margin-bottom:14px;"><div style="font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#888;margin-bottom:6px;">'+floorLabel+'</div>';
-            floorSvgs += '<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;background:#fafafa;border:1px solid #ddd;border-radius:4px;">';
+            floorSvgs += '<svg viewBox="0 0 '+W+' '+H+'" width="100%" preserveAspectRatio="xMidYMid meet" style="display:block;background:#fafafa;border:1px solid #ddd;border-radius:4px;">';
             floorSvgs += '<g transform="translate('+tx+','+ty+') scale('+scale+')">';
             floorSvgs += svgParts.join('');
             floorSvgs += '</g></svg></div>';
