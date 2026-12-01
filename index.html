@@ -18844,7 +18844,7 @@ window.addEventListener('beforeunload', ()=>{
       <span style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:rgba(0,212,170,.7);">📋 Site Questionnaire</span>
       <span id="mfs-pmq-arrow" style="font-size:11px;color:rgba(255,255,255,.3);">▾</span>
     </div>
-    <div id="mfs-pmq-body" style="display:none;padding:0 14px max(24px,env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:calc(100dvh - 90px);overscroll-behavior:contain;">
+    <div id="mfs-pmq-body" style="display:none;padding:0 14px max(24px,env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;height:calc(100% - 44px);overscroll-behavior:contain;">
 
       <!-- SECTION: Site & Access -->
       <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3);margin:10px 0 6px;">Site &amp; Access</div>
@@ -24122,10 +24122,27 @@ var _pmqContact = null; // contact currently open in the measurement sheet
 window.mfsPmqToggle = function(){
   var body  = document.getElementById('mfs-pmq-body');
   var arrow = document.getElementById('mfs-pmq-arrow');
+  var wrap  = document.getElementById('mfs-pmq-wrap');
+  var list  = document.getElementById('mfs-list');
+  var fp    = document.getElementById('mfs-floorplan-wrap');
   if(!body) return;
   var open = body.style.display !== 'none';
-  body.style.display = open ? 'none' : 'block';
-  if(arrow) arrow.textContent = open ? '▾' : '▴';
+  if(open){
+    // Close: restore list + floor plan, collapse body
+    body.style.display = 'none';
+    if(arrow) arrow.textContent = '▾';
+    if(list) list.style.display = '';
+    if(fp)   fp.style.display   = fp._savedDisplay||'';
+    if(wrap) { wrap.style.position=''; wrap.style.top=''; wrap.style.left=''; wrap.style.right=''; wrap.style.bottom=''; wrap.style.zIndex=''; wrap.style.overflow=''; }
+  } else {
+    // Open: hide list + floor plan, expand body as full overlay
+    if(list){ list.style.display = 'none'; }
+    if(fp){ fp._savedDisplay = fp.style.display; fp.style.display = 'none'; }
+    if(wrap){ wrap.style.position='absolute'; wrap.style.top='0'; wrap.style.left='0'; wrap.style.right='0'; wrap.style.bottom='0'; wrap.style.zIndex='20'; wrap.style.overflow='hidden'; }
+    body.style.display = 'block';
+    if(arrow) arrow.textContent = '▴';
+    body.scrollTop = 0;
+  }
 };
 
 window.mfsPmqSave = function(){
