@@ -3803,60 +3803,41 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     const fpWrap=document.getElementById('mfs-floorplan-wrap');
     const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
     if(hasFp){
-      // Step 1: render full SVG to canvas at 2x, then pixel-scan to find tight content bounds
+      // Fixed viewBox 800x300 — matches the boundary rect drawn in the studio
+      const FP_VB_W=800, FP_VB_H=300;
+      const RASTER_W=1600, RASTER_H=600; // 2x for crisp output
       const svgClone=fpSvg.cloneNode(true);
-      const srcW=fpSvg.clientWidth||fpSvg.scrollWidth||800;
-      const srcH=fpSvg.clientHeight||fpSvg.scrollHeight||600;
-      const STEP1_W=srcW*2, STEP1_H=srcH*2;
-      svgClone.setAttribute('width',STEP1_W); svgClone.setAttribute('height',STEP1_H);
-      svgClone.setAttribute('viewBox','0 0 '+srcW+' '+srcH);
-      const bg0=document.createElementNS('http://www.w3.org/2000/svg','rect');
-      bg0.setAttribute('width','100%');bg0.setAttribute('height','100%');bg0.setAttribute('fill','#ffffff');
-      svgClone.insertBefore(bg0,svgClone.firstChild);
+      svgClone.setAttribute('width',RASTER_W); svgClone.setAttribute('height',RASTER_H);
+      svgClone.setAttribute('viewBox','0 0 '+FP_VB_W+' '+FP_VB_H);
+      // Remove boundary guide rect and placeholder text — not for print
+      const bnd=svgClone.querySelector('#mfs-fp-boundary'); if(bnd)bnd.remove();
+      svgClone.querySelectorAll('text').forEach(t=>{if((t.getAttribute('fill')||'').includes('0.18'))t.remove();});
+      // White background
+      const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
+      bg.setAttribute('width',FP_VB_W);bg.setAttribute('height',FP_VB_H);bg.setAttribute('fill','#ffffff');
+      svgClone.insertBefore(bg,svgClone.firstChild);
+      // Remove grid pattern fill (white bg replaces it)
+      svgClone.querySelectorAll('rect[fill*="mfs-fp-grid"]').forEach(r=>r.remove());
+      // Restyle for print
       svgClone.querySelectorAll('line').forEach(l=>{l.setAttribute('stroke','#13293B');});
       svgClone.querySelectorAll('text').forEach(t=>{
         const fill=t.getAttribute('fill')||'';
         if(fill.includes('255,220,80')||fill.includes('yellow')) t.setAttribute('fill','#b06000');
-        else t.setAttribute('fill','#1a3a3a');
+        else if(!fill.includes('#')) t.setAttribute('fill','#1a3a3a');
       });
       const svgStr=new XMLSerializer().serializeToString(svgClone);
       await new Promise(resolve=>{
         const img=new Image();
         img.onload=()=>{
-          // Render to full canvas
-          const c0=document.createElement('canvas'); c0.width=STEP1_W; c0.height=STEP1_H;
-          const x0=c0.getContext('2d');
-          x0.fillStyle='#ffffff'; x0.fillRect(0,0,STEP1_W,STEP1_H);
-          x0.drawImage(img,0,0,STEP1_W,STEP1_H);
-          // Pixel-scan to find non-white bounds
-          const pxData=x0.getImageData(0,0,STEP1_W,STEP1_H).data;
-          let minX=STEP1_W,maxX=0,minY=STEP1_H,maxY=0;
-          for(let py=0;py<STEP1_H;py++){for(let px=0;px<STEP1_W;px++){
-            const i=(py*STEP1_W+px)*4;
-            const r=pxData[i],g=pxData[i+1],b=pxData[i+2];
-            if(r<240||g<240||b<240){if(px<minX)minX=px;if(px>maxX)maxX=px;if(py<minY)minY=py;if(py>maxY)maxY=py;}
-          }}
-          if(maxX<=minX||maxY<=minY){
-            // Fallback: use full canvas
-            minX=0;minY=0;maxX=STEP1_W;maxY=STEP1_H;
-          }
-          // Add padding in pixels
-          const PAD=Math.round(STEP1_W*0.03);
-          minX=Math.max(0,minX-PAD); minY=Math.max(0,minY-PAD);
-          maxX=Math.min(STEP1_W,maxX+PAD); maxY=Math.min(STEP1_H,maxY+PAD);
-          const cW=maxX-minX, cH=maxY-minY;
-          // Step 2: draw cropped content to a fresh hi-res canvas
-          const FINAL_W=1640, FINAL_H=Math.round(1640*(cH/cW));
-          const c1=document.createElement('canvas'); c1.width=FINAL_W; c1.height=FINAL_H;
-          const x1=c1.getContext('2d');
-          x1.fillStyle='#ffffff'; x1.fillRect(0,0,FINAL_W,FINAL_H);
-          x1.drawImage(c0,minX,minY,cW,cH,0,0,FINAL_W,FINAL_H);
-          // Step 3: fit into available PDF space (full content width, max 280pt tall)
-          const fpY=478, maxH=280;
-          let pdfW=CW, pdfH=Math.round(CW*(FINAL_H/FINAL_W));
-          if(pdfH>maxH){pdfH=maxH; pdfW=Math.round(maxH*(FINAL_W/FINAL_H));}
+          const cvs=document.createElement('canvas'); cvs.width=RASTER_W; cvs.height=RASTER_H;
+          const ctx=cvs.getContext('2d');
+          ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,RASTER_W,RASTER_H);
+          ctx.drawImage(img,0,0,RASTER_W,RASTER_H);
+          // Fit into PDF space: full content width, max 206pt tall (matches 800:300 aspect ratio at CW=548)
+          const fpY=478, maxH=206;
+          const pdfW=CW, pdfH=Math.min(maxH,Math.round(CW*(FP_VB_H/FP_VB_W)));
           const fpX=ML+(CW-pdfW)/2;
-          try{doc.addImage(c1.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfW,pdfH);}catch(e){}
+          try{doc.addImage(cvs.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfW,pdfH);}catch(e){}
           resolve();
         };
         img.onerror=resolve;
@@ -18857,10 +18838,13 @@ window.addEventListener('beforeunload', ()=>{
         <button onclick="mfsFpExpand()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.4);border-radius:5px;padding:0 7px;height:22px;font-size:10px;cursor:pointer;">Expand</button>
       </div>
     </div>
-    <div id="mfs-floorplan-svg-wrap" style="width:100%;overflow:hidden;height:200px;position:relative;">
-      <svg id="mfs-fp-svg" width="100%" height="200" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+    <div id="mfs-floorplan-svg-wrap" style="width:100%;overflow:hidden;position:relative;">
+      <svg id="mfs-fp-svg" width="100%" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" style="display:block;max-height:260px;">
         <defs><pattern id="mfs-fp-grid" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="0.5"/></pattern></defs>
-        <rect width="100%" height="100%" fill="url(#mfs-fp-grid)"/>
+        <rect width="800" height="300" fill="url(#mfs-fp-grid)"/>
+        <!-- Fixed drawing boundary — always captured exactly in PDF -->
+        <rect id="mfs-fp-boundary" x="8" y="8" width="784" height="284" fill="none" stroke="rgba(0,212,170,0.35)" stroke-width="1.5" stroke-dasharray="8 5" rx="4" pointer-events="none"/>
+        <text x="400" y="156" text-anchor="middle" font-size="13" fill="rgba(0,212,170,0.18)" font-family="system-ui,sans-serif" pointer-events="none">Draw floor plan here</text>
         <g id="mfs-fp-root"></g>
       </svg>
     </div>
