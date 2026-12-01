@@ -3798,32 +3798,41 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
   else{st('normal',9,SLA);doc.text('None',ML+8,398);}
   st('bold',14,NAV); doc.text('Floor plan',ML,468);
   try{
-    const allProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
-    let fpId=null;
-    const _cnLower=(contactName||'').trim().toLowerCase();
-    Object.keys(allProj).forEach(pid=>{const p=allProj[pid];const pc=((p.contact||p.contactName||p.name)||'').trim().toLowerCase();if(pc&&pc===_cnLower) fpId=pid;});
-    if(fpId){
-      const els=JSON.parse(localStorage.getItem('awd-fs-canvas-'+fpId)||'{}');
-      const fl=els[fpId+'-0']||els[fpId+'-Ground Floor']||Object.values(els)[0]||{walls:[],markers:[],rooms:[],waypoints:[]};
-      if((fl.walls||[]).length||(fl.markers||[]).length){
-        const cvs=document.createElement('canvas'); cvs.width=1096; cvs.height=520;
-        const ctx=cvs.getContext('2d');
-        ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,1096,520);
-        const PAD2=56,allX=[],allY2=[];
-        (fl.walls||[]).forEach(w=>{allX.push(w.x1,w.x2);allY2.push(w.y1,w.y2);});
-        (fl.markers||[]).forEach(m=>{allX.push(m.x);allY2.push(m.y);});
-        (fl.rooms||[]).forEach(r=>{allX.push(r.x);allY2.push(r.y);});
-        let tx=PAD2,ty=PAD2,sc2=1;
-        if(allX.length){const mnX=Math.min(...allX),mxX=Math.max(...allX),mnY=Math.min(...allY2),mxY=Math.max(...allY2);sc2=Math.min((1096-PAD2*2)/(mxX-mnX||1),(520-PAD2*2)/(mxY-mnY||1));tx=PAD2-mnX*sc2;ty=PAD2-mnY*sc2;}
-        ctx.save();ctx.translate(tx,ty);ctx.scale(sc2,sc2);
-        ctx.strokeStyle='#13293B';ctx.lineWidth=2.5/sc2;ctx.lineCap='round';
-        (fl.walls||[]).forEach(w=>{ctx.beginPath();ctx.moveTo(w.x1,w.y1);ctx.lineTo(w.x2,w.y2);ctx.stroke();});
-        ctx.fillStyle='#055C59';ctx.font=(11/sc2)+'px Helvetica';
-        (fl.rooms||[]).forEach(r=>{if(r.label)ctx.fillText(r.label,r.x,r.y);});
-        (fl.markers||[]).forEach(m=>{if(m.label)ctx.fillText(m.label,m.x,m.y);});
-        ctx.restore();
-        doc.addImage(cvs.toDataURL('image/jpeg',0.9),'JPEG',ML,480,548,255);
-      }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,500);}
+    // Rasterize the live SVG already rendered in the measurement sheet — matches exactly what the user sees
+    const fpSvg=document.getElementById('mfs-fp-svg');
+    const fpWrap=document.getElementById('mfs-floorplan-wrap');
+    const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
+    if(hasFp){
+      // Clone SVG, set white background, fixed size for rasterization
+      const svgClone=fpSvg.cloneNode(true);
+      const W2=1096,H2=520;
+      svgClone.setAttribute('width',W2); svgClone.setAttribute('height',H2);
+      svgClone.setAttribute('viewBox','0 0 '+(fpSvg.clientWidth||548)+' 200');
+      // White background rect
+      const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
+      bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#ffffff');
+      svgClone.insertBefore(bg,svgClone.firstChild);
+      // Restyle walls to dark navy for print
+      svgClone.querySelectorAll('line').forEach(l=>{l.setAttribute('stroke','#13293B');});
+      svgClone.querySelectorAll('text').forEach(t=>{
+        const fill=t.getAttribute('fill')||'';
+        if(fill.includes('255,220,80')||fill.includes('yellow')) t.setAttribute('fill','#b06000');
+        else t.setAttribute('fill','#1a3a3a');
+      });
+      const svgStr=new XMLSerializer().serializeToString(svgClone);
+      await new Promise(resolve=>{
+        const img=new Image();
+        img.onload=()=>{
+          const cvs=document.createElement('canvas'); cvs.width=W2; cvs.height=H2;
+          const ctx=cvs.getContext('2d');
+          ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W2,H2);
+          ctx.drawImage(img,0,0,W2,H2);
+          try{doc.addImage(cvs.toDataURL('image/jpeg',0.92),'JPEG',ML,480,548,255);}catch(e){}
+          resolve();
+        };
+        img.onerror=resolve;
+        img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgStr);
+      });
     }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,500);}
   }catch(e){st('normal',10,SLA);doc.text('Floor plan unavailable',ML,500);}
   drawFooter(1,totalPages);
