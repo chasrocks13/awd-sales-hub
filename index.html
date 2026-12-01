@@ -3803,12 +3803,16 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     const fpWrap=document.getElementById('mfs-floorplan-wrap');
     const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
     if(hasFp){
-      // Clone SVG, set white background, fixed size for rasterization
+      // Use actual SVG dimensions so full floor plan is captured
+      const svgW=fpSvg.clientWidth||fpSvg.getBoundingClientRect().width||800;
+      const svgH=fpSvg.clientHeight||fpSvg.getBoundingClientRect().height||600;
       const svgClone=fpSvg.cloneNode(true);
-      const W2=1096,H2=520;
+      // Rasterize at 3x for crisp output
+      const SCALE=3;
+      const W2=Math.round(svgW*SCALE), H2=Math.round(svgH*SCALE);
       svgClone.setAttribute('width',W2); svgClone.setAttribute('height',H2);
-      svgClone.setAttribute('viewBox','0 0 '+(fpSvg.clientWidth||548)+' 200');
-      // White background rect
+      svgClone.setAttribute('viewBox','0 0 '+svgW+' '+svgH);
+      // White background
       const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
       bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#ffffff');
       svgClone.insertBefore(bg,svgClone.firstChild);
@@ -3827,7 +3831,12 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
           const ctx=cvs.getContext('2d');
           ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W2,H2);
           ctx.drawImage(img,0,0,W2,H2);
-          try{doc.addImage(cvs.toDataURL('image/jpeg',0.92),'JPEG',ML,480,548,255);}catch(e){}
+          // Fill the full content width (548pt), preserve aspect ratio, center horizontally
+          const pdfImgW=CW; // use full content width
+          const pdfImgH=Math.round(pdfImgW*(H2/W2));
+          const fpY=478;
+          const fpX=ML+(CW-pdfImgW)/2; // centered
+          try{doc.addImage(cvs.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfImgW,pdfImgH);}catch(e){}
           resolve();
         };
         img.onerror=resolve;
