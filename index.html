@@ -18827,6 +18827,7 @@ window.addEventListener('beforeunload', ()=>{
         <button onclick="mfsFpPrevFloor()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.5);border-radius:5px;width:22px;height:22px;font-size:13px;cursor:pointer;padding:0;line-height:1;">‹</button>
         <button onclick="mfsFpNextFloor()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.5);border-radius:5px;width:22px;height:22px;font-size:13px;cursor:pointer;padding:0;line-height:1;">›</button>
         <button onclick="mfsFpExpand()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.4);border-radius:5px;padding:0 7px;height:22px;font-size:10px;cursor:pointer;">Expand</button>
+        <button onclick="mfsFpDeleteProject()" style="background:rgba(220,50,50,.1);border:1px solid rgba(220,50,50,.3);color:rgba(220,80,80,.8);border-radius:5px;padding:0 7px;height:22px;font-size:10px;cursor:pointer;" title="Delete this floor plan project">🗑</button>
         <span id="mfs-fp-arrow" style="font-size:11px;color:rgba(255,255,255,.3);margin-left:4px;">▾</span>
       </div>
     </div>
@@ -24118,6 +24119,22 @@ window.mfsFpPrevFloor = function(){
 window.mfsFpNextFloor = function(){
   _mfsFpFloor++; _mfsFpDraw();
 };
+window.mfsFpDeleteProject = function(){
+  if(!_mfsFpProject) return;
+  var allProj={};
+  try{ allProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); }catch(e){}
+  var p=allProj[_mfsFpProject];
+  var name=p&&p.name?p.name:'this floor plan';
+  if(!confirm('Delete "'+name+'" floor plan?\n\nThis permanently removes the drawing. This cannot be undone.')) return;
+  delete allProj[_mfsFpProject];
+  try{ localStorage.setItem('awd-fs-projects',JSON.stringify(allProj)); }catch(e){}
+  try{ localStorage.removeItem('awd-fs-canvas-'+_mfsFpProject); }catch(e){}
+  _mfsFpProject=null;
+  var wrap=document.getElementById('mfs-floorplan-wrap');
+  if(wrap) wrap.style.display='none';
+  if(typeof toast==='function') toast('Floor plan deleted');
+};
+
 window.mfsFpToggle = function(){
   var body=document.getElementById('mfs-floorplan-svg-wrap');
   var arrow=document.getElementById('mfs-fp-arrow');
