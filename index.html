@@ -24006,6 +24006,12 @@ window.mfsRenderFloorPlan = function(contactName){
   if(!proj){ wrap.style.display='none'; return; }
   _mfsFpProject = projId;
   _mfsFpFloor = 0;
+  // Strip any placed openings — only real measurements from the sheet are valid
+  if(proj.openings && Object.keys(proj.openings).length){
+    proj.openings = {};
+    var allProj2={}; try{allProj2=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');}catch(e){}
+    if(allProj2[projId]){ allProj2[projId].openings={}; try{localStorage.setItem('awd-fs-projects',JSON.stringify(allProj2));}catch(e){} }
+  }
   wrap.style.display = 'block';
   _mfsFpDraw();
 };
@@ -24919,23 +24925,7 @@ function _fsMeasKind(item){
   return 'window';
 }
 
-function _fsMeasArmChip(idx,item,chip){
-  _fsPendingMeasIdx=idx;
-  _fsPendingMeasItem=item;
-  document.querySelectorAll('.fs-meas-chip').forEach(function(c){
-    c.style.boxShadow='';
-    c.style.background='rgba(99,179,237,.15)';
-  });
-  chip.style.boxShadow='0 0 0 2px #63b3ed';
-  chip.style.background='rgba(99,179,237,.35)';
-  // Switch to window/door tool so canvas tap places it
-  var kind=_fsMeasKind(item);
-  fsSetTool(kind, $f('fst-'+kind));
-  var lbl=_fsMeasLabel(item,idx);
-  var hint=$f('fs-hint-bar');
-  if(hint) hint.innerHTML='📋 <strong style="color:#63b3ed;">'+esc(lbl)+'</strong> armed — tap the floor plan to place it';
-  if(typeof toast==='function') toast('Armed: '+lbl+' · tap floor plan to place');
-}
+function _fsMeasArmChip(idx,item,chip){ /* disabled — chips are display-only */ }
 
 window.fsRenderMeasChips = function(){
   var wrap=$f('fs-meas-chips-wrap');
@@ -24972,7 +24962,7 @@ window.fsRenderMeasChips = function(){
     chip.style.cssText='background:rgba(99,179,237,.15);border:1px solid rgba(99,179,237,.35);color:#63b3ed;border-radius:10px;padding:5px 10px;font-size:11px;cursor:grab;white-space:nowrap;user-select:none;display:flex;align-items:center;gap:5px;transition:all .15s;'
       +(alreadyPlaced?'opacity:.4;':'');
     chip.innerHTML=(kind==='door'?'🚪':'🪟')+' <span>'+esc(lbl)+'</span>'+(alreadyPlaced?' <span style="font-size:9px;color:rgba(255,255,255,.35);">placed</span>':'');
-    chip.title=alreadyPlaced?'Already placed on floor plan':'Tap to arm, then tap floor plan — or drag onto canvas';
+    chip.title=lbl; chip.style.cursor='default'; chip.draggable=false;
 
     // Desktop drag — carry measIdx + item data
     chip.addEventListener('dragstart',function(evt){
@@ -25030,7 +25020,8 @@ window.fsRenderMeasChips = function(){
 };
 
 /* Place a measurement item onto the canvas at (x,y) */
-window._fsDropMeasurement = function(measIdx, item, x, y){
+window._fsDropMeasurement = function(measIdx, item, x, y){ return; // openings disabled
+
   var p=_fsProjects[_fsCurrentProject]; if(!p) return;
   if(!p.openings) p.openings={};
   _fsPushHistory();
@@ -25076,11 +25067,7 @@ window._fsDropMeasurement = function(measIdx, item, x, y){
 };
 
 /* When canvas is tapped while a chip is armed, place the measurement there */
-window.fsCheckMeasArmed = function(x, y){
-  if(_fsPendingMeasIdx===null||!_fsPendingMeasItem) return false;
-  _fsDropMeasurement(_fsPendingMeasIdx, _fsPendingMeasItem, x, y);
-  return true; // consumed the tap
-};
+window.fsCheckMeasArmed = function(x, y){ return false; }; // openings disabled
 
 /* Link measurement data to an existing opening row (from drop onto list row) */
 window.fsLinkMeasToOpening = function(openingId){
