@@ -23368,12 +23368,16 @@ function fsRenderCanvas(){
     root.appendChild(ph);
   }
 
-  // Walls
+  // Walls — invisible wide hit-area first, then visible stroke on top
   fl.walls.forEach(function(w){
+    // Wide transparent hit area makes walls easy to tap
+    var hit=_svgEl('line',{x1:w.x1,y1:w.y1,x2:w.x2,y2:w.y2,
+      stroke:'transparent','stroke-width':'18','stroke-linecap':'round','data-id':w.id,style:'cursor:pointer;'});
+    root.appendChild(hit);
     var line=_svgEl('line',{
       x1:w.x1,y1:w.y1,x2:w.x2,y2:w.y2,
       class:'fs-wall'+(w.id===_fsSelected?' selected':''),
-      'data-id':w.id
+      'data-id':w.id,'pointer-events':'none'
     });
     root.appendChild(line);
   });
