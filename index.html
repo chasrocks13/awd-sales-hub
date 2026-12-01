@@ -3624,7 +3624,7 @@ function _openMeasPrintReport(contactName){
 
   // Also pre-fetch floor plan canvas from Supabase if not in localStorage
   async function _ensureFloorPlanCanvas(){
-    if(!SB||!SB.client||!SB.user) return;
+    if(typeof _sbReq!=='function') return;
     try{
       const allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
       let projId = null;
@@ -3632,7 +3632,8 @@ function _openMeasPrintReport(contactName){
       if(!projId) return;
       const localKey = 'awd-fs-canvas-'+projId;
       if(localStorage.getItem(localKey)) return; // already have it
-      const {data} = await SB.client.from('awd_fs_canvas').select('elements').eq('project_id',projId).single();
+      const rows = await _sbReq('awd_fs_canvas?project_id=eq.'+encodeURIComponent(projId)+'&select=elements');
+      const data = rows&&rows[0];
       if(data&&data.elements) try{ localStorage.setItem(localKey,JSON.stringify(data.elements)); }catch(e){}
     }catch(e){}
   }
@@ -6272,61 +6273,6 @@ function _patchContactCardPhotos(){
   }catch(e){}
 }
 
-// Backfill all local Field Studio data up to Supabase (runs once on load)
-async function _sbBackfillFieldStudio(){
-  try{
-    // --- Projects ---
-    var localProjs={};
-    try{ localProjs=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); }catch(e){}
-    var projIds=Object.keys(localProjs);
-    if(projIds.length){
-      var remoteProjs=await _sbReq('awd_fs_projects?select=id,updated_at');
-      var remoteMap={};
-      (remoteProjs||[]).forEach(function(r){ remoteMap[r.id]=r.updated_at?new Date(r.updated_at).getTime():0; });
-      var toUpsert=[];
-      projIds.forEach(function(id){
-        var p=localProjs[id];
-        var localTs=p.updatedAt||0;
-        var remoteTs=remoteMap[id]||0;
-        if(!remoteMap[id]||localTs>=remoteTs){
-          toUpsert.push({
-            id:p.id||id, name:p.name||'', contact:p.contact||'',
-            address:p.address||'', floors:p.floors||['Floor 1'],
-            openings:p.openings||{},
-            updated_at:new Date(localTs||Date.now()).toISOString()
-          });
-        }
-      });
-      if(toUpsert.length){
-        await _sbReq('awd_fs_projects?on_conflict=id','POST',toUpsert);
-        console.log('[SB] backfilled',toUpsert.length,'FS project(s)');
-      }
-    }
-    // --- Canvas drawings ---
-    var remoteCanvas=await _sbReq('awd_fs_canvas?select=project_id,updated_at');
-    var canvasMap={};
-    (remoteCanvas||[]).forEach(function(r){ canvasMap[r.project_id]=r.updated_at?new Date(r.updated_at).getTime():0; });
-    var canvasUpsert=[];
-    projIds.forEach(function(id){
-      var raw=localStorage.getItem('awd-fs-canvas-'+id);
-      if(!raw) return;
-      var localTs=(localProjs[id]&&localProjs[id].updatedAt)||0;
-      var remoteTs=canvasMap[id]||0;
-      if(!canvasMap[id]||localTs>=remoteTs){
-        try{
-          canvasUpsert.push({
-            project_id:id, elements:JSON.parse(raw),
-            updated_at:new Date(localTs||Date.now()).toISOString()
-          });
-        }catch(e){}
-      }
-    });
-    if(canvasUpsert.length){
-      await _sbReq('awd_fs_canvas?on_conflict=project_id','POST',canvasUpsert);
-      console.log('[SB] backfilled',canvasUpsert.length,'FS canvas(es)');
-    }
-  }catch(e){ console.warn('[SB] FS backfill error:',e); }
-}
 
 // Push any local contact photos that aren't in Supabase yet (backfill)
 async function _sbBackfillContactPhotos(){
@@ -6526,54 +6472,8 @@ async function _sbInit(){
       localStorage.setItem('awd-qreport', qsrLblRemote);
     if(typeof qsrRender==='function') try{ qsrRender(); }catch(e){}
   }catch(e){}
-  // Pull Field Studio projects from Supabase → syncs across devices
-  try{
-    var fsRows = await _sbReq('awd_fs_projects?select=id,name,contact,address,floors,openings,updated_at');
-    if(fsRows && fsRows.length){
-      var localProjs = {};
-      try{ localProjs=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); }catch(e){}
-      var changed=false;
-      fsRows.forEach(function(r){
-        if(!r.id) return;
-        var localP=localProjs[r.id];
-        // Use remote if newer or missing locally
-        var remoteTs=r.updated_at?new Date(r.updated_at).getTime():0;
-        var localTs=localP&&localP.updatedAt?localP.updatedAt:0;
-        if(!localP || remoteTs>localTs){
-          localProjs[r.id]={
-            id:r.id, name:r.name||'', contact:r.contact||'',
-            address:r.address||'', floors:r.floors||['Floor 1'],
-            openings:r.openings||{}, updatedAt:remoteTs
-          };
-          changed=true;
-        }
-      });
-      if(changed){
-        localStorage.setItem('awd-fs-projects',JSON.stringify(localProjs));
-        if(typeof _fsProjects!=='undefined') _fsProjects=localProjs;
-        if(typeof fsRenderProjects==='function') try{ fsRenderProjects(); }catch(e){}
-      }
-    }
-  }catch(e){ console.warn('[SB] fs projects pull error:',e); }
-  // Pull Field Studio canvas drawings from Supabase
-  try{
-    var canvasRows = await _sbReq('awd_fs_canvas?select=project_id,elements,updated_at');
-    if(canvasRows && canvasRows.length){
-      canvasRows.forEach(function(r){
-        if(!r.project_id||!r.elements) return;
-        var localKey='awd-fs-canvas-'+r.project_id;
-        var localRaw=localStorage.getItem(localKey);
-        var remoteTs=r.updated_at?new Date(r.updated_at).getTime():0;
-        var localTs=0;
-        try{ var lp=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); localTs=(lp[r.project_id]&&lp[r.project_id].updatedAt)||0; }catch(e){}
-        if(!localRaw || remoteTs>localTs){
-          try{ localStorage.setItem(localKey, JSON.stringify(r.elements)); }catch(e){}
-        }
-      });
-    }
-  }catch(e){ console.warn('[SB] fs canvas pull error:',e); }
-  // Backfill local Field Studio data up to Supabase (first-time push from any device)
-  _sbBackfillFieldStudio().catch(function(){});
+  // Field Studio projects + floor plans: two-way sync across devices
+  if(typeof window.fsSyncNow==='function') try{ window.fsSyncNow(); }catch(e){}
   // Pull contact property photos from Supabase → restores photos on any device
   await _sbPullAllContactPhotos();
   // Backfill any local contact photos not yet in Supabase
@@ -22901,6 +22801,7 @@ var _fsCurrentProject = null;
 var _fsCurrentFloor = 0;
 var _fsCurrentOpeningId = null;
 var _fsAutoSaveTimer = null;
+var _fsLoadedOnce = false;
 var _fsDirty = false;
 
 /* ── Canvas state ── */
@@ -22928,47 +22829,15 @@ function uid(){ return 'fs-'+(Date.now()).toString(36)+'-'+Math.random().toStrin
    INIT & PROJECT LIST
    ════════════════════════════════════════ */
 window.fsInit = function(){
-  _fsLoadProjects();
+  if(!_fsLoadedOnce) _fsLoadProjects();
   fsRenderProjects();
   fsShowProjects();
-  // Pull latest from Supabase in background and refresh project list
-  if(typeof _sbReq==='function'){
-    _sbReq('awd_fs_projects?select=id,name,contact,address,floors,openings,updated_at').then(function(rows){
-      if(!rows||!rows.length) return;
-      var changed=false;
-      rows.forEach(function(r){
-        if(!r.id) return;
-        var localP=_fsProjects[r.id];
-        var remoteTs=r.updated_at?new Date(r.updated_at).getTime():0;
-        var localTs=localP&&localP.updatedAt?localP.updatedAt:0;
-        if(!localP||remoteTs>localTs){
-          _fsProjects[r.id]={
-            id:r.id,name:r.name||'',contact:r.contact||'',
-            address:r.address||'',floors:r.floors||['Floor 1'],
-            openings:r.openings||{},updatedAt:remoteTs
-          };
-          changed=true;
-        }
-      });
-      if(changed){ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); fsRenderProjects(); }
-    }).catch(function(){});
-    _sbReq('awd_fs_canvas?select=project_id,elements,updated_at').then(function(rows){
-      if(!rows||!rows.length) return;
-      rows.forEach(function(r){
-        if(!r.project_id||!r.elements) return;
-        var localKey='awd-fs-canvas-'+r.project_id;
-        var remoteTs=r.updated_at?new Date(r.updated_at).getTime():0;
-        var localP=_fsProjects[r.project_id];
-        var localTs=localP&&localP.updatedAt?localP.updatedAt:0;
-        if(!localStorage.getItem(localKey)||remoteTs>localTs){
-          try{ localStorage.setItem(localKey,JSON.stringify(r.elements)); }catch(e){}
-        }
-      });
-    }).catch(function(){});
-  }
+  // Two-way sync with Supabase (pushes local changes, pulls other devices' changes)
+  fsSyncNow();
 };
 
 function _fsLoadProjects(){
+  _fsLoadedOnce=true;
   try{ _fsProjects=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); }catch(e){ _fsProjects={}; }
   // Migrate old projects that used contactName instead of contact
   var migrated=false;
@@ -22982,22 +22851,11 @@ var _FS_PROJ_TABLE  = 'awd_fs_projects';
 var _FS_CANVAS_TABLE = 'awd_fs_canvas';
 
 function _fsSaveProjects(){
+  window._fsLastLocalEdit=Date.now();
+  // The open project is being saved because it changed: stamp it so sync knows it's newer
+  if(_fsCurrentProject&&_fsProjects[_fsCurrentProject]) _fsProjects[_fsCurrentProject].updatedAt=Date.now();
   try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
-  // Push current project to Supabase
-  if(typeof _sbReq==='function' && _fsCurrentProject){
-    var p=_fsProjects[_fsCurrentProject];
-    if(p){
-      _sbReq(_FS_PROJ_TABLE+'?on_conflict=id','POST',[{
-        id: p.id,
-        name: p.name||'',
-        contact: p.contact||'',
-        address: p.address||'',
-        floors: p.floors||[],
-        openings: p.openings||{},
-        updated_at: new Date().toISOString()
-      }]).catch(function(){});
-    }
-  }
+  _fsQueueSync();
 }
 
 window.fsRenderProjects = function(){
@@ -23046,6 +22904,8 @@ window.fsDeleteProject = function(id){
   delete _fsProjects[id];
   localStorage.removeItem('awd-fs-canvas-'+id);
   try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
+  var st=_fsSyncState(); st.deleted[id]=Date.now(); delete st.proj[id]; delete st.canvas[id]; delete st.canvasLocal[id]; _fsSyncStateSave(st);
+  _fsQueueSync();
   // Delete from Supabase
   if(typeof _sbReq==='function'){
     _sbReq('awd_fs_projects?id=eq.'+encodeURIComponent(id),'DELETE').catch(function(){});
@@ -23112,10 +22972,7 @@ window.fsCreateProject = function(){
 
 window.fsProjectMenu = function(evt, id){
   evt.preventDefault();
-  if(!confirm('Delete project "'+(_fsProjects[id]||{}).name+'"? This cannot be undone.')) return;
-  delete _fsProjects[id];
-  _fsSaveProjects();
-  fsRenderProjects();
+  fsDeleteProject(id);
 };
 
 window.fsOpenProject = function(id){
@@ -23209,19 +23066,14 @@ function _fsCurFloor(){
 function _fsSaveCanvas(){
   if(!_fsCurrentProject) return;
   try{ localStorage.setItem('awd-fs-canvas-'+_fsCurrentProject, JSON.stringify(_fsElements)); }catch(e){}
-  // Push canvas to Supabase
-  if(typeof _sbReq==='function'){
-    _sbReq(_FS_CANVAS_TABLE+'?on_conflict=project_id','POST',[{
-      project_id: _fsCurrentProject,
-      elements: _fsElements,
-      updated_at: new Date().toISOString()
-    }]).catch(function(){});
-  }
+  var st=_fsSyncState(); st.canvasLocal[_fsCurrentProject]=Date.now(); _fsSyncStateSave(st);
+  _fsQueueSync();
 }
 
 function _fsScheduleAutosave(){
   clearTimeout(_fsAutoSaveTimer);
-  _fsAutoSaveTimer=setTimeout(function(){ _fsSaveCanvas(); _fsSaveProjects(); },1200);
+  window._fsLastLocalEdit=Date.now();
+  _fsAutoSaveTimer=setTimeout(function(){ _fsAutoSaveTimer=null; _fsSaveCanvas(); _fsSaveProjects(); },1200);
 }
 
 /* ── History ── */
@@ -25159,67 +25011,195 @@ window.fsSaveOpening = function(){
   }
 };
 
-/* Pull projects + openings from Supabase on init */
-(function(){
-  window.addEventListener('load',function(){
-    setTimeout(function(){
-      if(typeof _sbReq!=='function') return;
-      // Pull projects
-      _sbReq(FS_PROJ_TABLE+'?select=id,contact_name,address,floors,name,updated_at&order=updated_at.desc').then(function(rows){
-        if(!rows||!Array.isArray(rows)) return;
-        rows.forEach(function(r){
-          var local=_fsProjects[r.id];
-          var remoteTs=new Date(r.updated_at||0).getTime();
-          if(!local||(remoteTs>(local.updatedAt||0))){
-            try{
-              _fsProjects[r.id]=Object.assign(local||{},{
-                id:r.id,
-                name:r.name||r.contact_name||'Project',
-                contactName:r.contact_name||'',
-                address:r.address||'',
-                floors:JSON.parse(r.floors||'["Ground Floor"]'),
-                openings:local?local.openings:{},
-                updatedAt:remoteTs
-              });
-            }catch(e){}
-          }
-        });
-        try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
-        // Render if on project list screen
-        if($f('fs-projects-screen')&&$f('fs-projects-screen').style.display!=='none'){
-          fsRenderProjects();
-        }
-      }).catch(function(){});
+/* ════════════════════════════════════════
+   CROSS-DEVICE SYNC (projects + floor plans)
+   Every device keeps a local copy (works offline) and reconciles with
+   Supabase: local edits are pushed, other devices' edits are pulled,
+   deletions propagate. Newest change wins.
+   ════════════════════════════════════════ */
+var _FS_SYNC_KEY='awd-fs-sync';
+var _fsSyncBusy=false, _fsSyncAgain=false, _fsSyncTimer=null;
 
-      // Pull openings for all projects
-      _sbReq(FS_OPEN_TABLE+'?select=*&order=updated_at.desc&limit=500').then(function(rows){
-        if(!rows||!Array.isArray(rows)) return;
-        rows.forEach(function(r){
-          var p=_fsProjects[r.project_id];
-          if(!p) return;
-          if(!p.openings) p.openings={};
-          if(!p.openings[r.id]){
-            p.openings[r.id]={
-              id:r.id, label:r.label, kind:r.kind, floor:r.floor||0,
-              room:r.room, type:r.type, config:r.config, handing:r.handing,
-              roughW:r.rough_w, roughH:r.rough_h,
-              frameW:r.frame_w, frameH:r.frame_h,
-              initW:r.init_w, initH:r.init_h,
-              confW:r.conf_w, confH:r.conf_h,
-              unitW:r.unit_w, unitH:r.unit_h,
-              intFinish:r.int_finish, extFinish:r.ext_finish,
-              installMethod:r.install_method, glassPackage:r.glass_package,
-              tempered:r.tempered, egress:r.egress, rot:r.rot,
-              accessibility:r.accessibility, notes:r.notes,
-              linkedQuoteItem:r.linked_quote_item,
-              updatedAt:new Date(r.updated_at||0).getTime()
-            };
-          }
+function _fsSyncState(){
+  var st={};
+  try{ st=JSON.parse(localStorage.getItem(_FS_SYNC_KEY)||'{}')||{}; }catch(e){ st={}; }
+  st.proj=st.proj||{};          // id -> remote updated_at (ms) we last matched
+  st.canvas=st.canvas||{};      // id -> remote canvas updated_at (ms) we last matched
+  st.canvasLocal=st.canvasLocal||{}; // id -> time of last local drawing edit (ms)
+  st.deleted=st.deleted||{};    // id -> deleted on this device, not yet confirmed remotely
+  return st;
+}
+function _fsSyncStateSave(st){ try{ localStorage.setItem(_FS_SYNC_KEY,JSON.stringify(st)); }catch(e){} }
+function _fsTs(v){ var t=v?new Date(v).getTime():0; return isNaN(t)?0:t; }
+function _fsIso(ms){ return new Date(ms||Date.now()).toISOString(); }
+function _fsInList(ids){ return 'in.('+ids.map(function(i){ return '"'+String(i).replace(/"/g,'')+'"'; }).join(',')+')'; }
+
+function _fsQueueSync(delay){
+  clearTimeout(_fsSyncTimer);
+  _fsSyncTimer=setTimeout(function(){ fsSyncNow(); }, delay==null?1500:delay);
+}
+
+// Don't yank the drawing out from under the user mid-edit
+function _fsUserIsEditing(){
+  if(_fsAutoSaveTimer || (Date.now()-(window._fsLastLocalEdit||0))<3000 || _fsDrawing || _fsDragging || _fsWallStart || _fsRectStart) return true;
+  var d=$f('fs-opening-drawer');
+  return !!(d && d.classList.contains('open'));
+}
+
+function _fsRefreshOpenProject(){
+  var id=_fsCurrentProject, p=_fsProjects[id];
+  if(!p) return;
+  try{ var saved=localStorage.getItem('awd-fs-canvas-'+id); _fsElements=saved?JSON.parse(saved):{}; }catch(e){}
+  var floors=p.floors||['Ground Floor'];
+  if(_fsCurrentFloor>=floors.length) _fsCurrentFloor=0;
+  if($f('fs-proj-title')) $f('fs-proj-title').textContent=p.name;
+  if($f('fs-proj-sub')) $f('fs-proj-sub').textContent=((p.contact||p.contactName)?(p.contact||p.contactName)+' · ':'')+(p.address||'');
+  try{ fsRenderFloorTabs(); }catch(e){}
+  try{ fsRenderOpenings(); }catch(e){}
+  try{ fsRenderCanvas(); }catch(e){}
+}
+
+async function fsSyncNow(){
+  if(typeof _sbReq!=='function') return;
+  if(_fsSyncBusy){ _fsSyncAgain=true; return; }
+  _fsSyncBusy=true;
+  if(!_fsLoadedOnce) try{ _fsLoadProjects(); }catch(e){}
+  var openChangedRemotely=false, openDeletedRemotely=false, listChanged=false;
+  try{
+    var st=_fsSyncState();
+
+    // 1. Push deletions made on this device
+    for(var delId in st.deleted){
+      var ok1=await _sbReq('awd_fs_projects?id=eq.'+encodeURIComponent(delId),'DELETE');
+      var ok2=await _sbReq('awd_fs_canvas?project_id=eq.'+encodeURIComponent(delId),'DELETE');
+      if(ok1&&ok2) delete st.deleted[delId];
+    }
+
+    // 2. What's on the server (timestamps only, cheap)
+    var remoteP=await _sbReq('awd_fs_projects?select=id,updated_at');
+    var remoteC=await _sbReq('awd_fs_canvas?select=project_id,updated_at');
+    if(!Array.isArray(remoteP)||!Array.isArray(remoteC)) throw new Error('offline or Supabase unavailable');
+    var rP={}, rC={};
+    remoteP.forEach(function(r){ if(r.id&&!st.deleted[r.id]) rP[r.id]=_fsTs(r.updated_at); });
+    remoteC.forEach(function(r){ if(r.project_id&&!st.deleted[r.project_id]) rC[r.project_id]=_fsTs(r.updated_at); });
+
+    // 3. Decide per project: push, pull, or drop
+    var pushP=[], pullP=[], dropLocal=[];
+    Object.keys(_fsProjects).forEach(function(id){
+      var p=_fsProjects[id]; if(!p) return;
+      var localTs=p.updatedAt||0, synced=st.proj[id]||0, remoteTs=rP[id];
+      var localDirty=!synced || localTs>synced;
+      if(remoteTs===undefined){
+        if(synced && !localDirty) dropLocal.push(id);   // deleted on another device
+        else pushP.push(id);                             // new here, or edited before a delete landed
+      } else if(localDirty && localTs>=remoteTs){
+        if(localTs!==remoteTs) pushP.push(id); else st.proj[id]=remoteTs;
+      } else if(remoteTs!==synced || remoteTs>localTs){
+        pullP.push(id);
+      }
+    });
+    Object.keys(rP).forEach(function(id){ if(!_fsProjects[id]) pullP.push(id); }); // created elsewhere
+
+    // 4. Push project details
+    if(pushP.length){
+      var rows=pushP.map(function(id){
+        var p=_fsProjects[id]; if(!p.updatedAt) p.updatedAt=Date.now();
+        return { id:id, name:p.name||'', contact:p.contact||p.contactName||'', address:p.address||'',
+                 floors:p.floors||['Ground Floor'], openings:p.openings||{}, updated_at:_fsIso(p.updatedAt) };
+      });
+      if(await _sbReq('awd_fs_projects?on_conflict=id','POST',rows)){
+        pushP.forEach(function(id){ st.proj[id]=_fsProjects[id].updatedAt; rP[id]=_fsProjects[id].updatedAt; });
+      }
+    }
+
+    // 5. Pull project details changed elsewhere
+    if(pullP.length){
+      var got=await _sbReq('awd_fs_projects?select=id,name,contact,address,floors,openings,updated_at&id='+_fsInList(pullP));
+      (got||[]).forEach(function(r){
+        var ts=_fsTs(r.updated_at), local=_fsProjects[r.id]||{};
+        _fsProjects[r.id]=Object.assign(local,{
+          id:r.id, name:r.name||'', contact:r.contact||'', address:r.address||'',
+          floors:(Array.isArray(r.floors)&&r.floors.length)?r.floors:['Ground Floor'],
+          openings:r.openings||{}, updatedAt:ts
         });
-        try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
-      }).catch(function(){});
-    },3500);
+        st.proj[r.id]=ts; listChanged=true;
+        if(r.id===_fsCurrentProject) openChangedRemotely=true;
+      });
+    }
+
+    // 6. Drop projects deleted on another device
+    dropLocal.forEach(function(id){
+      delete _fsProjects[id]; delete st.proj[id]; delete st.canvas[id]; delete st.canvasLocal[id];
+      try{ localStorage.removeItem('awd-fs-canvas-'+id); }catch(e){}
+      listChanged=true;
+      if(id===_fsCurrentProject) openDeletedRemotely=true;
+    });
+
+    // 7. Floor plan drawings
+    var pushC=[], pullC=[];
+    Object.keys(_fsProjects).forEach(function(id){
+      var hasLocal=!!localStorage.getItem('awd-fs-canvas-'+id);
+      var synced=st.canvas[id]||0, remoteTs=rC[id];
+      // First sync on this device: treat the project's last-edit time as the drawing's
+      var localEdit=st.canvasLocal[id]||(synced?0:((_fsProjects[id]&&_fsProjects[id].updatedAt)||0));
+      var localDirty=hasLocal && localEdit>synced;
+      if(localDirty && (remoteTs===undefined || (localEdit||Date.now())>=remoteTs)) pushC.push(id);
+      else if(remoteTs!==undefined && remoteTs!==synced) pullC.push(id);
+    });
+    for(var i=0;i<pushC.length;i++){
+      var cid=pushC[i], els=null;
+      try{ els=JSON.parse(localStorage.getItem('awd-fs-canvas-'+cid)||'{}'); }catch(e){ continue; }
+      var cts=st.canvasLocal[cid]||(_fsProjects[cid]&&_fsProjects[cid].updatedAt)||Date.now();
+      if(await _sbReq('awd_fs_canvas?on_conflict=project_id','POST',[{project_id:cid, elements:els, updated_at:_fsIso(cts)}])){
+        st.canvas[cid]=cts; st.canvasLocal[cid]=cts;
+      }
+    }
+    if(pullC.length){
+      var cRows=await _sbReq('awd_fs_canvas?select=project_id,elements,updated_at&project_id='+_fsInList(pullC));
+      (cRows||[]).forEach(function(r){
+        if(!r.elements) return;
+        try{ localStorage.setItem('awd-fs-canvas-'+r.project_id, JSON.stringify(r.elements)); }catch(e){ return; }
+        var ts=_fsTs(r.updated_at);
+        st.canvas[r.project_id]=ts; st.canvasLocal[r.project_id]=ts;
+        if(r.project_id===_fsCurrentProject) openChangedRemotely=true;
+      });
+    }
+
+    try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
+    _fsSyncStateSave(st);
+    window._fsLastSync=Date.now();
+  }catch(e){
+    console.warn('[FS sync]', e&&e.message?e.message:e); // offline: changes stay queued and retry
+  }finally{
+    _fsSyncBusy=false;
+  }
+
+  // Refresh what's on screen
+  var listShown=$f('fs-projects-screen')&&$f('fs-projects-screen').style.display!=='none';
+  if(openDeletedRemotely){
+    _fsCurrentProject=null; _fsElements={};
+    try{ fsShowProjects(); }catch(e){}
+    if(typeof toast==='function') toast('This project was deleted on another device');
+  } else if(openChangedRemotely){
+    if(_fsUserIsEditing()) _fsQueueSync(4000);     // apply after the user pauses
+    else { _fsRefreshOpenProject(); if(typeof toast==='function') toast('Floor plan updated from another device'); }
+  }
+  if(listChanged && listShown) try{ fsRenderProjects(); }catch(e){}
+  if(_fsSyncAgain){ _fsSyncAgain=false; _fsQueueSync(300); }
+}
+window.fsSyncNow=fsSyncNow;
+
+// Keep syncing: on load, every 20s while the app is open, when you come back to it, and when you're back online
+(function(){
+  function kick(){ if(document.visibilityState!=='hidden') fsSyncNow(); }
+  window.addEventListener('load',function(){
+    if(!_fsLoadedOnce) try{ _fsLoadProjects(); }catch(e){}
+    setTimeout(kick,2500);
   });
+  setInterval(kick,20000);
+  document.addEventListener('visibilitychange',kick);
+  window.addEventListener('online',function(){ _fsQueueSync(500); });
+  window.addEventListener('focus',kick);
 })();
 
 })(); /* end Field Studio IIFE */
