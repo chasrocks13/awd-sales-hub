@@ -3803,15 +3803,21 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     const fpWrap=document.getElementById('mfs-floorplan-wrap');
     const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
     if(hasFp){
-      // Use actual SVG dimensions so full floor plan is captured
-      const svgW=fpSvg.clientWidth||fpSvg.getBoundingClientRect().width||800;
-      const svgH=fpSvg.clientHeight||fpSvg.getBoundingClientRect().height||600;
+      // Get tight bounding box of the actual drawn content, not the full SVG container
+      const fpRoot=fpSvg.querySelector('#mfs-fp-root');
+      let vbX=0,vbY=0,vbW=800,vbH=600;
+      try{
+        const bb=fpRoot.getBBox();
+        const pad=40;
+        vbX=bb.x-pad; vbY=bb.y-pad; vbW=bb.width+pad*2; vbH=bb.height+pad*2;
+        if(vbW<10||vbH<10){vbX=0;vbY=0;vbW=fpSvg.clientWidth||800;vbH=fpSvg.clientHeight||600;}
+      }catch(e){vbW=fpSvg.clientWidth||800;vbH=fpSvg.clientHeight||600;}
       const svgClone=fpSvg.cloneNode(true);
-      // Rasterize at 3x for crisp output
-      const SCALE=3;
-      const W2=Math.round(svgW*SCALE), H2=Math.round(svgH*SCALE);
+      // Rasterize at high resolution using the content's aspect ratio
+      const PDF_W=1640, PDF_H=Math.round(PDF_W*(vbH/vbW));
+      const W2=PDF_W, H2=PDF_H;
       svgClone.setAttribute('width',W2); svgClone.setAttribute('height',H2);
-      svgClone.setAttribute('viewBox','0 0 '+svgW+' '+svgH);
+      svgClone.setAttribute('viewBox',vbX+' '+vbY+' '+vbW+' '+vbH);
       // White background
       const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
       bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#ffffff');
