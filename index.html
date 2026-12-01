@@ -3803,26 +3803,16 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     const fpWrap=document.getElementById('mfs-floorplan-wrap');
     const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
     if(hasFp){
-      // Get tight bounding box of the actual drawn content, not the full SVG container
-      const fpRoot=fpSvg.querySelector('#mfs-fp-root');
-      let vbX=0,vbY=0,vbW=800,vbH=600;
-      try{
-        const bb=fpRoot.getBBox();
-        const pad=40;
-        vbX=bb.x-pad; vbY=bb.y-pad; vbW=bb.width+pad*2; vbH=bb.height+pad*2;
-        if(vbW<10||vbH<10){vbX=0;vbY=0;vbW=fpSvg.clientWidth||800;vbH=fpSvg.clientHeight||600;}
-      }catch(e){vbW=fpSvg.clientWidth||800;vbH=fpSvg.clientHeight||600;}
+      // Step 1: render full SVG to canvas at 2x, then pixel-scan to find tight content bounds
       const svgClone=fpSvg.cloneNode(true);
-      // Rasterize at high resolution using the content's aspect ratio
-      const PDF_W=1640, PDF_H=Math.round(PDF_W*(vbH/vbW));
-      const W2=PDF_W, H2=PDF_H;
-      svgClone.setAttribute('width',W2); svgClone.setAttribute('height',H2);
-      svgClone.setAttribute('viewBox',vbX+' '+vbY+' '+vbW+' '+vbH);
-      // White background
-      const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
-      bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','#ffffff');
-      svgClone.insertBefore(bg,svgClone.firstChild);
-      // Restyle walls to dark navy for print
+      const srcW=fpSvg.clientWidth||fpSvg.scrollWidth||800;
+      const srcH=fpSvg.clientHeight||fpSvg.scrollHeight||600;
+      const STEP1_W=srcW*2, STEP1_H=srcH*2;
+      svgClone.setAttribute('width',STEP1_W); svgClone.setAttribute('height',STEP1_H);
+      svgClone.setAttribute('viewBox','0 0 '+srcW+' '+srcH);
+      const bg0=document.createElementNS('http://www.w3.org/2000/svg','rect');
+      bg0.setAttribute('width','100%');bg0.setAttribute('height','100%');bg0.setAttribute('fill','#ffffff');
+      svgClone.insertBefore(bg0,svgClone.firstChild);
       svgClone.querySelectorAll('line').forEach(l=>{l.setAttribute('stroke','#13293B');});
       svgClone.querySelectorAll('text').forEach(t=>{
         const fill=t.getAttribute('fill')||'';
@@ -3833,16 +3823,40 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
       await new Promise(resolve=>{
         const img=new Image();
         img.onload=()=>{
-          const cvs=document.createElement('canvas'); cvs.width=W2; cvs.height=H2;
-          const ctx=cvs.getContext('2d');
-          ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W2,H2);
-          ctx.drawImage(img,0,0,W2,H2);
-          // Fill the full content width (548pt), preserve aspect ratio, center horizontally
-          const pdfImgW=CW; // use full content width
-          const pdfImgH=Math.round(pdfImgW*(H2/W2));
-          const fpY=478;
-          const fpX=ML+(CW-pdfImgW)/2; // centered
-          try{doc.addImage(cvs.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfImgW,pdfImgH);}catch(e){}
+          // Render to full canvas
+          const c0=document.createElement('canvas'); c0.width=STEP1_W; c0.height=STEP1_H;
+          const x0=c0.getContext('2d');
+          x0.fillStyle='#ffffff'; x0.fillRect(0,0,STEP1_W,STEP1_H);
+          x0.drawImage(img,0,0,STEP1_W,STEP1_H);
+          // Pixel-scan to find non-white bounds
+          const pxData=x0.getImageData(0,0,STEP1_W,STEP1_H).data;
+          let minX=STEP1_W,maxX=0,minY=STEP1_H,maxY=0;
+          for(let py=0;py<STEP1_H;py++){for(let px=0;px<STEP1_W;px++){
+            const i=(py*STEP1_W+px)*4;
+            const r=pxData[i],g=pxData[i+1],b=pxData[i+2];
+            if(r<240||g<240||b<240){if(px<minX)minX=px;if(px>maxX)maxX=px;if(py<minY)minY=py;if(py>maxY)maxY=py;}
+          }}
+          if(maxX<=minX||maxY<=minY){
+            // Fallback: use full canvas
+            minX=0;minY=0;maxX=STEP1_W;maxY=STEP1_H;
+          }
+          // Add padding in pixels
+          const PAD=Math.round(STEP1_W*0.03);
+          minX=Math.max(0,minX-PAD); minY=Math.max(0,minY-PAD);
+          maxX=Math.min(STEP1_W,maxX+PAD); maxY=Math.min(STEP1_H,maxY+PAD);
+          const cW=maxX-minX, cH=maxY-minY;
+          // Step 2: draw cropped content to a fresh hi-res canvas
+          const FINAL_W=1640, FINAL_H=Math.round(1640*(cH/cW));
+          const c1=document.createElement('canvas'); c1.width=FINAL_W; c1.height=FINAL_H;
+          const x1=c1.getContext('2d');
+          x1.fillStyle='#ffffff'; x1.fillRect(0,0,FINAL_W,FINAL_H);
+          x1.drawImage(c0,minX,minY,cW,cH,0,0,FINAL_W,FINAL_H);
+          // Step 3: fit into available PDF space (full content width, max 280pt tall)
+          const fpY=478, maxH=280;
+          let pdfW=CW, pdfH=Math.round(CW*(FINAL_H/FINAL_W));
+          if(pdfH>maxH){pdfH=maxH; pdfW=Math.round(maxH*(FINAL_W/FINAL_H));}
+          const fpX=ML+(CW-pdfW)/2;
+          try{doc.addImage(c1.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfW,pdfH);}catch(e){}
           resolve();
         };
         img.onerror=resolve;
