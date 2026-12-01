@@ -3693,9 +3693,9 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
     const anyPhoto = Object.keys(slots).length > 0;
     const photoHtml = anyPhoto
       ? slotLabels.map((lbl,si)=> slots[si]
-          ? `<div class="meas-photo-thumb"><img src="${slots[si]}" alt="${lbl}"><div class="photo-lbl">${lbl}</div></div>`
+          ? `<div class="meas-photo-thumb" style="height:420px;"><img src="${slots[si]}" alt="${lbl}" style="width:100%;height:420px;display:block;object-fit:cover;-webkit-print-color-adjust:exact;print-color-adjust:exact;"><div class="photo-lbl">${lbl}</div></div>`
           : '').join('')
-      : `<div class="meas-photo-thumb empty"><span>No photo</span></div>`;
+      : `<div class="meas-photo-thumb empty" style="height:420px;"><span>No photo</span></div>`;
     const incomplete = !m.loc||!m.w||!m.h||!m.prodType;
     const chips = [
       m.prodType ? `<span class="chip chip-prod">${m.prodType}</span>` : '',
