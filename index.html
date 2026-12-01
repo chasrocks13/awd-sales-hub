@@ -3639,9 +3639,211 @@ function _openMeasPrintReport(contactName){
   }
 
   Promise.all([_buildPhotoMap(), _ensureFloorPlanCanvas()]).then(([photoMap])=>{
-    _openMeasPrintWindow(contactName, arr, photoMap);
+    _openMeasPrintWindowJsPDF(contactName, arr, photoMap).catch(err=>{
+      console.error('[PDF]',err);
+      toast('PDF generation failed — check console');
+    });
     _kanbanAddMeasTask(contactName, arr);
   });
+}
+
+async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
+  if(!window.jspdf){
+    await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+      s.onload=res; s.onerror=rej;
+      document.head.appendChild(s);
+    });
+  }
+  const {jsPDF}=window.jspdf;
+  const NAV=[19,41,59],TEA=[5,92,89],SLA=[74,97,110];
+  const PAL=[242,247,247],BRD=[209,222,223],HLB=[176,222,222],WHT=[255,255,255];
+  const PW=612,ML=32,CW=548;
+  const today=new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
+  const apts=typeof appointments!=='undefined'?appointments:[];
+  const _apt=apts.find(a=>a.name===contactName&&a.address)||apts.find(a=>a.name===contactName)||{};
+  const _cn=(typeof contactNotes!=='undefined'?contactNotes[contactName]:{})||{};
+  const pmq=_cn.pmq||{};
+  const _addr=_apt.address||_cn.address||'';
+  const _phone=_apt.phone||_cn.phone||'';
+  const _email=_cn.measEmail||_apt.email||'';
+  const isWin=t=>['Double Hung','Single Hung','Casement','Slider','Awning','Picture','Bay/Bow','Glider','Round Top','Special Shapes'].includes(t);
+  const measArr=arr.filter(m=>m.w&&m.h&&m.prodType);
+  const totalQty=arr.reduce((s,m)=>s+(parseInt(m.qty)||1),0);
+  const typeCounts={};
+  arr.forEach(m=>{if(m.prodType) typeCounts[m.prodType]=(typeCounts[m.prodType]||0)+(parseInt(m.qty)||1);});
+  const totalPages=1+Math.ceil(measArr.length/2);
+  const doc=new jsPDF({orientation:'portrait',unit:'pt',format:'letter'});
+  function st(font,size,color){doc.setFont('helvetica',font);doc.setFontSize(size);doc.setTextColor(...color);}
+  function drawHeader(label,title,subtitle){
+    doc.setFillColor(...NAV); doc.rect(0,0,PW,94,'F');
+    st('bold',9,HLB); doc.text(label,ML,26);
+    st('bold',25,WHT); doc.text(title,ML,57,{maxWidth:CW});
+    st('normal',10,WHT); doc.text(subtitle,ML,77);
+  }
+  function drawFooter(pageNum,total){
+    doc.setDrawColor(...BRD); doc.setLineWidth(0.5); doc.line(ML,755,580,755);
+    st('bold',8,SLA);
+    doc.text(contactName.toUpperCase()+'  |  FIELD MEASUREMENTS',ML,773);
+    doc.text(pageNum+' / '+total,PW-ML,773,{align:'right'});
+  }
+  async function fitImg(data,bx,by,bw,bh){
+    return new Promise(resolve=>{
+      const img=new Image();
+      img.onload=()=>{
+        const iw=img.naturalWidth,ih=img.naturalHeight;
+        if(!iw||!ih){resolve();return;}
+        const sc=Math.min(bw/iw,bh/ih);
+        const dw=iw*sc,dh=ih*sc,dx=bx+(bw-dw)/2,dy=by+(bh-dh)/2;
+        try{doc.addImage(data,data.startsWith('data:image/png')?'PNG':'JPEG',dx,dy,dw,dh);}catch(e){}
+        resolve();
+      };
+      img.onerror=resolve; img.src=data;
+    });
+  }
+  async function drawCard(m,unitNum,cardY){
+    doc.setDrawColor(...BRD); doc.setLineWidth(0.5);
+    doc.setFillColor(...WHT); doc.rect(ML,cardY,CW,312,'FD');
+    doc.setFillColor(...PAL); doc.rect(ML,cardY,CW,73,'F');
+    doc.setDrawColor(...BRD); doc.line(ML,cardY+73,ML+CW,cardY+73);
+    st('bold',9,TEA); doc.text('UNIT '+String(unitNum).padStart(2,'0'),45,cardY+17);
+    st('bold',17,NAV); doc.text(m.loc||'No location',45,cardY+38,{maxWidth:290});
+    st('bold',19,NAV);
+    if(m.w&&m.h) doc.text(m.w+' \xD7 '+m.h+' in',45,cardY+62);
+    st('bold',10,NAV);
+    let prodLine=(m.prodType||'')+(m.install&&isWin(m.prodType)?'  •  '+m.install:'');
+    if(prodLine) doc.text(prodLine,355,cardY+28,{maxWidth:220});
+    const deets=[
+      parseInt(m.qty)>1?'Qty '+m.qty:null,
+      m.wide&&isWin(m.prodType)?m.wide:null,
+      m.glassPackage||null,
+      m.grids&&m.grids!=='Clear'?m.grids:null,
+      m.config||m.sldConfig||null,
+      m.tempered?'Tempered':null,
+      m.screen?'Screen':null,
+      m.wocd?'WOCD':null,
+      m.sashLimiter?'Sash Limiter':null,
+    ].filter(Boolean);
+    if(deets.length){
+      st('normal',10,SLA);
+      doc.text(doc.splitTextToSize(deets.join('  •  '),220).slice(0,2),355,cardY+47);
+    }
+    if(m.notes){
+      st('normal',9,SLA);
+      doc.text(doc.splitTextToSize(m.notes,CW-20).slice(0,1),ML+8,cardY+78);
+    }
+    const slots=photoMap[m.id]||{};
+    const labels=['Outside','Inside','Detail'];
+    const photoY=cardY+81,photoH=210,colW=176,gap=4;
+    const filled=labels.filter((_,si)=>slots[si]);
+    if(filled.length){
+      const totalW=filled.length*colW+(filled.length-1)*gap;
+      const startX=ML+(CW-totalW)/2;
+      let col=0;
+      for(let si=0;si<3;si++){
+        if(!slots[si]) continue;
+        const px=startX+col*(colW+gap);
+        doc.setFillColor(...PAL); doc.rect(px,photoY,colW,photoH,'F');
+        await fitImg(slots[si],px,photoY,colW,photoH);
+        st('bold',9,SLA); doc.text(labels[si],px+colW/2,cardY+305,{align:'center'});
+        col++;
+      }
+    } else {
+      st('normal',11,SLA); doc.text('No photo on file',ML+CW/2,photoY+photoH/2,{align:'center'});
+    }
+  }
+  // PAGE 1 — JOB OVERVIEW
+  drawHeader('ASHEVILLE WINDOW & DOOR / FIELD MEASUREMENT PACKET',contactName,(_cn.colorLine||'Field Measurement Packet')+'  •  '+today);
+  doc.setFillColor(...PAL); doc.rect(ML,107,CW,66,'F');
+  doc.setDrawColor(...BRD); doc.rect(ML,107,CW,66,'S');
+  st('bold',9,TEA); doc.text('JOB SITE',ML+12,122);
+  st('normal',10,NAV); if(_addr) doc.text(_addr,ML+12,136,{maxWidth:230});
+  st('normal',9,SLA);
+  let cy=148; if(_phone){doc.text(_phone,ML+12,cy);cy+=12;} if(_email){doc.text(_email,ML+12,cy);}
+  st('bold',9,TEA); doc.text('MEASUREMENTS',ML+300,122);
+  st('normal',10,NAV); doc.text(arr.length+' entries  ·  '+totalQty+' total units',ML+300,136);
+  st('normal',9,SLA);
+  doc.text(doc.splitTextToSize(Object.entries(typeCounts).map(([t,n])=>n+' '+t).join('  ·  '),230).slice(0,2),ML+300,150);
+  if(_addr){
+    st('bold',9,TEA); doc.text('↗ Directions',ML+300,165);
+    doc.link(ML+300,158,65,10,{url:'https://maps.google.com/?q='+encodeURIComponent(_addr)});
+  }
+  st('bold',16,NAV); doc.text('Site questionnaire',ML,196);
+  const qSecs=[
+    {t:'Site & Access',f:[['Height off ground',pmq.height],['Access / Staging',pmq.access],['Scaffolding',pmq.scaffold],['Extra hands',pmq.extrahands]]},
+    {t:'House',f:[['Built before 1978',pmq.pre78],['Wall type',pmq.walltype],['Exterior cladding',pmq.cladding],['Rot',pmq.rot],['Alum. wrap',pmq.alwrap]]},
+    {t:'In the Way',f:[['Blinds / curtains',pmq.blinds],['Alarm sensors',pmq.alarm],['Plants / furniture',pmq.furniture],['Other trades',pmq.otherTrades]]},
+    {t:'Trim & Finish',f:[['Caulk color',pmq.caulkColor],['Interior trim',pmq.trimProfile],['Exterior trim',pmq.extTrimProfile]]},
+  ];
+  [{x:ML,y:207},{x:312,y:207},{x:ML,y:288},{x:312,y:288}].forEach(({x,y},idx)=>{
+    const sec=qSecs[idx];
+    doc.setFillColor(...PAL); doc.rect(x,y,268,73,'F');
+    doc.setDrawColor(...BRD); doc.rect(x,y,268,73,'S');
+    st('bold',9,TEA); doc.text(sec.t.toUpperCase(),x+8,y+13);
+    let fy=y+25;
+    sec.f.forEach(([lbl,val])=>{
+      if(!val||fy>y+67) return;
+      st('bold',8,SLA); doc.text(lbl,x+8,fy);
+      st('normal',10,NAV); doc.text(doc.splitTextToSize(String(val),252)[0],x+8,fy+10);
+      fy+=22;
+    });
+  });
+  const notesTxt=_cn.notes||_cn.siteNotes||'';
+  doc.setFillColor(...PAL); doc.rect(ML,370,CW,80,'F');
+  doc.setDrawColor(...BRD); doc.rect(ML,370,CW,80,'S');
+  st('bold',9,TEA); doc.text('CONSTRUCTION NOTES',ML+8,384);
+  if(notesTxt){st('normal',10,NAV);doc.text(doc.splitTextToSize(notesTxt,CW-16).slice(0,4),ML+8,398);}
+  else{st('normal',9,SLA);doc.text('None',ML+8,398);}
+  st('bold',14,NAV); doc.text('Floor plan',ML,468);
+  try{
+    const allProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
+    let fpId=null;
+    Object.keys(allProj).forEach(pid=>{const p=allProj[pid];if((p.contact||p.contactName)===contactName) fpId=pid;});
+    if(fpId){
+      const els=JSON.parse(localStorage.getItem('awd-fs-canvas-'+fpId)||'{}');
+      const proj=allProj[fpId]; const floors=(proj.floors&&proj.floors.length)?proj.floors:[0];
+      const fl=els[fpId+'-'+floors[0]]||{walls:[],markers:[],rooms:[],waypoints:[]};
+      if((fl.walls||[]).length||(fl.markers||[]).length){
+        const cvs=document.createElement('canvas'); cvs.width=1096; cvs.height=520;
+        const ctx=cvs.getContext('2d');
+        ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,1096,520);
+        const PAD2=56,allX=[],allY2=[];
+        (fl.walls||[]).forEach(w=>{allX.push(w.x1,w.x2);allY2.push(w.y1,w.y2);});
+        (fl.markers||[]).forEach(m=>{allX.push(m.x);allY2.push(m.y);});
+        (fl.rooms||[]).forEach(r=>{allX.push(r.x);allY2.push(r.y);});
+        let tx=PAD2,ty=PAD2,sc2=1;
+        if(allX.length){const mnX=Math.min(...allX),mxX=Math.max(...allX),mnY=Math.min(...allY2),mxY=Math.max(...allY2);sc2=Math.min((1096-PAD2*2)/(mxX-mnX||1),(520-PAD2*2)/(mxY-mnY||1));tx=PAD2-mnX*sc2;ty=PAD2-mnY*sc2;}
+        ctx.save();ctx.translate(tx,ty);ctx.scale(sc2,sc2);
+        ctx.strokeStyle='#13293B';ctx.lineWidth=2.5/sc2;ctx.lineCap='round';
+        (fl.walls||[]).forEach(w=>{ctx.beginPath();ctx.moveTo(w.x1,w.y1);ctx.lineTo(w.x2,w.y2);ctx.stroke();});
+        ctx.fillStyle='#055C59';ctx.font=(11/sc2)+'px Helvetica';
+        (fl.rooms||[]).forEach(r=>{if(r.label)ctx.fillText(r.label,r.x,r.y);});
+        (fl.markers||[]).forEach(m=>{if(m.label)ctx.fillText(m.label,m.x,m.y);});
+        ctx.restore();
+        doc.addImage(cvs.toDataURL('image/jpeg',0.9),'JPEG',ML,480,548,255);
+      }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,500);}
+    }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,500);}
+  }catch(e){st('normal',10,SLA);doc.text('Floor plan unavailable',ML,500);}
+  drawFooter(1,totalPages);
+  // MEASUREMENT PAGES — 2 cards per page
+  const pFO=['Main','Upper','Basement','Other'];
+  const grp={},ungrp=[];
+  measArr.forEach((m,i)=>{if(m.floor){if(!grp[m.floor])grp[m.floor]=[];grp[m.floor].push({m,u:i+1});}else ungrp.push({m,u:i+1});});
+  let ordered=Object.keys(grp).length?[...ungrp,...pFO.flatMap(f=>grp[f]||[]),...Object.keys(grp).filter(f=>!pFO.includes(f)).flatMap(f=>grp[f]||[])]:measArr.map((m,i)=>({m,u:i+1}));
+  for(let p=0;p<ordered.length;p+=2){
+    doc.addPage();
+    const e1=ordered[p],e2=ordered[p+1];
+    drawHeader('ASHEVILLE WINDOW & DOOR / FIELD MEASUREMENTS',e1.m.floor?e1.m.floor+' Floor':'Main Floor',contactName+'  •  '+(e2?'Units '+String(e1.u).padStart(2,'0')+'–'+String(e2.u).padStart(2,'0'):'Unit '+String(e1.u).padStart(2,'0')));
+    await drawCard(e1.m,e1.u,106);
+    if(e2) await drawCard(e2.m,e2.u,430);
+    drawFooter(2+Math.floor(p/2),totalPages);
+  }
+  const blob=doc.output('blob');
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=contactName.replace(/[^\w\s]/g,'_')+' - Field Measurements.pdf';
+  a.click(); setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
 function _kanbanAddMeasTask(contactName, arr){
