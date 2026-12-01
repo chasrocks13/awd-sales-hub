@@ -24955,6 +24955,10 @@ window.fsRenderMeasChips = function(){
   var allOps=Object.values((p.openings)||{});
   allOps.forEach(function(op){ if(op.linkedMeasId!=null) placedIds[op.linkedMeasId]=true; });
 
+  // Only show measurements that have actual dimensions
+  contactMeas = contactMeas.filter(function(item){ return item.w && item.h; });
+  if(!contactMeas.length){ wrap.style.display='none'; return; }
+
   contactMeas.forEach(function(item,idx){
     var lbl=_fsMeasLabel(item,idx);
     var kind=_fsMeasKind(item);
