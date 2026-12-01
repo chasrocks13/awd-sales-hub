@@ -3555,21 +3555,36 @@ function _vmeasRender(contactName, safeId){
 
 function _openMeasPrintReport(contactName){
   const arr = getMeasurements(contactName);
-  // Auto-sync photos to cloud before opening PDF
   if(typeof _sbPushAllLocalPhotos === 'function'){
     _sbPushAllLocalPhotos().catch(()=>{});
   }
-  // Load up to 3 slots per row
+  // Helper: try local IndexedDB first, fall back to Supabase storage
+  function _photoGetWithFallback(key){
+    return _measPhotoGet(key).then(function(url){
+      if(url) return url;
+      // Not in local IndexedDB — try Supabase
+      if(!SB||!SB.client||!SB.user) return null;
+      var path = SB.user.id+'/'+key+'.jpg';
+      return SB.client.storage.from('meas-photos').download(path).then(function(res){
+        if(res.error||!res.data) return null;
+        return new Promise(function(resolve){
+          var reader = new FileReader();
+          reader.onload = function(e){ resolve(e.target.result||null); };
+          reader.onerror = function(){ resolve(null); };
+          reader.readAsDataURL(res.data);
+        });
+      }).catch(function(){ return null; });
+    });
+  }
   const promises = [];
   arr.forEach(m=>{
     _measNormalizeSlots(m);
     m.photoSlots.forEach((filled, si)=>{
       if(!filled) return;
-      promises.push(_measPhotoGet(_measPhotoKey(m.id, si)).then(url=>({id:m.id, si, url})));
+      promises.push(_photoGetWithFallback(_measPhotoKey(m.id, si)).then(url=>({id:m.id, si, url})));
     });
   });
   Promise.all(promises).then(results=>{
-    // photoMap[measId][slotIndex] = dataUrl
     const photoMap = {};
     results.forEach(r=>{ if(r.url){ if(!photoMap[r.id]) photoMap[r.id]={}; photoMap[r.id][r.si]=r.url; } });
     _openMeasPrintWindow(contactName, arr, photoMap);
@@ -3775,7 +3790,7 @@ function _openMeasPrintWindow(contactName, arr, photoMap){
       try{
         var allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
         var fpProjId = null;
-        Object.keys(allProj).forEach(function(pid){ if(allProj[pid].contact===contactName) fpProjId=pid; });
+        Object.keys(allProj).forEach(function(pid){ var p=allProj[pid]; if((p.contact||p.contactName)===contactName) fpProjId=pid; });
         if(fpProjId){
           var elements = {};
           try{ elements=JSON.parse(localStorage.getItem('awd-fs-canvas-'+fpProjId)||'{}'); }catch(e){}
@@ -23844,7 +23859,7 @@ window.mfsRenderFloorPlan = function(contactName){
   try{
     var allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
     Object.keys(allProj).forEach(function(pid){
-      if(allProj[pid].contact === contactName){ proj=allProj[pid]; projId=pid; }
+      var _p=allProj[pid]; if((_p.contact||_p.contactName) === contactName){ proj=_p; projId=pid; }
     });
   }catch(e){}
 
