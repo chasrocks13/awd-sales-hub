@@ -3804,8 +3804,7 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     Object.keys(allProj).forEach(pid=>{const p=allProj[pid];const pc=((p.contact||p.contactName||p.name)||'').trim().toLowerCase();if(pc&&pc===_cnLower) fpId=pid;});
     if(fpId){
       const els=JSON.parse(localStorage.getItem('awd-fs-canvas-'+fpId)||'{}');
-      const proj=allProj[fpId]; const floors=(proj.floors&&proj.floors.length)?proj.floors:[0];
-      const fl=els[fpId+'-'+floors[0]]||{walls:[],markers:[],rooms:[],waypoints:[]};
+      const fl=els[fpId+'-0']||els[fpId+'-Ground Floor']||Object.values(els)[0]||{walls:[],markers:[],rooms:[],waypoints:[]};
       if((fl.walls||[]).length||(fl.markers||[]).length){
         const cvs=document.createElement('canvas'); cvs.width=1096; cvs.height=520;
         const ctx=cvs.getContext('2d');
@@ -18836,7 +18835,7 @@ window.addEventListener('beforeunload', ()=>{
       <span style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:rgba(0,212,170,.7);">📋 Site Questionnaire</span>
       <span id="mfs-pmq-arrow" style="font-size:11px;color:rgba(255,255,255,.3);">▾</span>
     </div>
-    <div id="mfs-pmq-body" style="display:none;padding:0 14px 14px;overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:calc(100dvh - 180px);overscroll-behavior:contain;">
+    <div id="mfs-pmq-body" style="display:none;padding:0 14px 14px;overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:60vh;overscroll-behavior:contain;">
 
       <!-- SECTION: Site & Access -->
       <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3);margin:10px 0 6px;">Site &amp; Access</div>
