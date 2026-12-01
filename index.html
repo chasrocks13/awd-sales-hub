@@ -22904,6 +22904,12 @@ window.fsInit = function(){
 
 function _fsLoadProjects(){
   try{ _fsProjects=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}'); }catch(e){ _fsProjects={}; }
+  // Migrate old projects that used contactName instead of contact
+  var migrated=false;
+  Object.values(_fsProjects).forEach(function(p){
+    if(p.contactName&&!p.contact){ p.contact=p.contactName; delete p.contactName; migrated=true; }
+  });
+  if(migrated) try{ localStorage.setItem('awd-fs-projects',JSON.stringify(_fsProjects)); }catch(e){}
 }
 
 var _FS_PROJ_TABLE  = 'awd_fs_projects';
@@ -23030,7 +23036,7 @@ window.fsCreateProject = function(){
   if(!name.trim()) name=contact||'Untitled Project';
   var id=uid();
   _fsProjects[id]={
-    id:id, name:name.trim(), contactName:contact, address:addr, notes:'',
+    id:id, name:name.trim(), contact:contact, address:addr, notes:'',
     floors:['Ground Floor'], openings:{}, updatedAt:Date.now()
   };
   _fsSaveProjects();
@@ -23061,7 +23067,7 @@ window.fsOpenProject = function(id){
   $f('fs-projects-screen').style.display='none';
   $f('fs-project-screen').style.display='flex';
   $f('fs-proj-title').textContent=p.name;
-  $f('fs-proj-sub').textContent=(p.contactName?p.contactName+' · ':'')+( p.address||'');
+  $f('fs-proj-sub').textContent=((p.contact||p.contactName)?(p.contact||p.contactName)+' · ':'')+( p.address||'');
   fsRenderFloorTabs();
   fsRenderOpenings();
   fsInitCanvas();
@@ -24740,11 +24746,12 @@ window.fsRenderMeasChips = function(){
   if(!wrap||!container) return;
 
   var p=_fsCurrentProject&&_fsProjects&&_fsProjects[_fsCurrentProject];
-  if(!p||!p.contact){wrap.style.display='none';return;}
+  var pContact=p&&(p.contact||p.contactName)||'';
+  if(!p||!pContact){wrap.style.display='none';return;}
 
   var allMeas={};
   try{ allMeas=JSON.parse(localStorage.getItem('awd-measurements')||'{}'); }catch(e){}
-  var contactMeas=allMeas[p.contact]||[];
+  var contactMeas=allMeas[pContact]||[];
   if(!Array.isArray(contactMeas)||contactMeas.length===0){
     wrap.style.display='none'; return;
   }
