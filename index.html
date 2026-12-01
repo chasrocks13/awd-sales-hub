@@ -17874,14 +17874,7 @@ window.addEventListener('beforeunload', ()=>{
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="17" x2="17" y2="3"/></svg>
             <span class="fs-tool-lbl">Wall</span>
           </button>
-          <button class="fs-tool-btn" id="fst-window" onclick="fsSetTool('window',this)" title="Place Window">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="16" height="8" rx="1"/><line x1="10" y1="6" x2="10" y2="14"/><line x1="2" y1="10" x2="18" y2="10"/></svg>
-            <span class="fs-tool-lbl">Window</span>
-          </button>
-          <button class="fs-tool-btn" id="fst-door" onclick="fsSetTool('door',this)" title="Place Door">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="2" width="8" height="16" rx="1"/><path d="M12 18c0-7 5-9 5-16"/></svg>
-            <span class="fs-tool-lbl">Door</span>
-          </button>
+
           <button class="fs-tool-btn" id="fst-text" onclick="fsSetTool('text',this)" title="Add text label anywhere">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h12M10 5v11M7 16h6"/></svg>
             <span class="fs-tool-lbl">Label</span>
@@ -17950,10 +17943,7 @@ window.addEventListener('beforeunload', ()=>{
           <div style="font-size:10px;color:rgba(255,255,255,.45);margin-bottom:5px;text-transform:uppercase;letter-spacing:.06em;">From Measuring Sheet — drag to opening</div>
           <div id="fs-meas-chips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
         </div>
-        <div id="fs-openings-list" class="fs-openings-list"></div>
-        <div class="fs-missing-wrap" id="fs-missing-wrap" style="display:none;">
-          <div class="fs-missing-pill">⚠ Missing measurements</div>
-        </div>
+        <div id="fs-openings-list" class="fs-openings-list" style="display:none;"></div>
       </div>
     </div>
   </div>
@@ -18829,16 +18819,18 @@ window.addEventListener('beforeunload', ()=>{
 
   <!-- Floor plan preview — shown when a Field Studio project is linked to this contact -->
   <div id="mfs-floorplan-wrap" style="display:none;border-top:1px solid rgba(255,255,255,.07);flex-shrink:0;background:#070f1d;">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px 4px;">
+    <!-- Collapsible header -->
+    <div onclick="mfsFpToggle()" style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;cursor:pointer;user-select:none;">
       <span style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(0,212,170,.6);">📐 Floor Plan</span>
-      <div style="display:flex;gap:6px;align-items:center;">
+      <div style="display:flex;gap:6px;align-items:center;" onclick="event.stopPropagation()">
         <span id="mfs-fp-floor-label" style="font-size:10px;color:rgba(255,255,255,.35);"></span>
         <button onclick="mfsFpPrevFloor()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.5);border-radius:5px;width:22px;height:22px;font-size:13px;cursor:pointer;padding:0;line-height:1;">‹</button>
         <button onclick="mfsFpNextFloor()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.5);border-radius:5px;width:22px;height:22px;font-size:13px;cursor:pointer;padding:0;line-height:1;">›</button>
         <button onclick="mfsFpExpand()" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.4);border-radius:5px;padding:0 7px;height:22px;font-size:10px;cursor:pointer;">Expand</button>
+        <span id="mfs-fp-arrow" style="font-size:11px;color:rgba(255,255,255,.3);margin-left:4px;">▾</span>
       </div>
     </div>
-    <div id="mfs-floorplan-svg-wrap" style="width:100%;overflow:hidden;position:relative;">
+    <div id="mfs-floorplan-svg-wrap" style="display:none;width:100%;overflow:hidden;position:relative;">
       <svg id="mfs-fp-svg" width="100%" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" style="display:block;max-height:260px;">
         <defs><pattern id="mfs-fp-grid" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="0.5"/></pattern></defs>
         <rect width="800" height="300" fill="url(#mfs-fp-grid)"/>
@@ -23362,6 +23354,19 @@ function fsRenderCanvas(){
   // Clear dynamic content (keep defs)
   while(root.firstChild) root.removeChild(root.firstChild);
 
+  // Export boundary guide — always drawn first so it's behind everything
+  root.appendChild(_svgEl('rect',{x:0,y:0,width:800,height:300,fill:'none',
+    stroke:'rgba(0,212,170,0.28)','stroke-width':'1.5','stroke-dasharray':'8 5',rx:4,'pointer-events':'none'}));
+  var isEmpty=!fl.walls.length&&!fl.rooms.length&&!(fl.markers||[]).length&&!(fl.waypoints||[]).length;
+  if(isEmpty){
+    var ph=document.createElementNS('http://www.w3.org/2000/svg','text');
+    ph.setAttribute('x','400');ph.setAttribute('y','155');ph.setAttribute('text-anchor','middle');
+    ph.setAttribute('font-size','13');ph.setAttribute('fill','rgba(0,212,170,0.18)');
+    ph.setAttribute('font-family','system-ui,sans-serif');ph.setAttribute('pointer-events','none');
+    ph.textContent='Draw floor plan here';
+    root.appendChild(ph);
+  }
+
   // Walls
   fl.walls.forEach(function(w){
     var line=_svgEl('line',{
@@ -24113,6 +24118,15 @@ window.mfsFpPrevFloor = function(){
 window.mfsFpNextFloor = function(){
   _mfsFpFloor++; _mfsFpDraw();
 };
+window.mfsFpToggle = function(){
+  var body=document.getElementById('mfs-floorplan-svg-wrap');
+  var arrow=document.getElementById('mfs-fp-arrow');
+  if(!body) return;
+  var open=body.style.display!=='none';
+  body.style.display=open?'none':'block';
+  if(arrow) arrow.textContent=open?'▾':'▴';
+};
+
 window.mfsFpExpand = function(){
   // Switch to Field Studio with the linked project loaded
   var allProj={};
