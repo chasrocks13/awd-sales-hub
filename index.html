@@ -18815,7 +18815,7 @@ window.addEventListener('beforeunload', ()=>{
     </div>
   </div>
   <!-- Scrollable list — fills all remaining screen height -->
-  <div id="mfs-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(185px,auto);gap:8px;align-content:start;"></div>
+  <div id="mfs-list" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(185px,auto);gap:8px;align-content:start;"></div>
 
   <!-- Floor plan preview — shown when a Field Studio project is linked to this contact -->
   <div id="mfs-floorplan-wrap" style="display:none;border-top:1px solid rgba(255,255,255,.07);flex-shrink:0;background:#070f1d;">
@@ -18844,7 +18844,7 @@ window.addEventListener('beforeunload', ()=>{
       <span style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:rgba(0,212,170,.7);">📋 Site Questionnaire</span>
       <span id="mfs-pmq-arrow" style="font-size:11px;color:rgba(255,255,255,.3);">▾</span>
     </div>
-    <div id="mfs-pmq-body" style="display:none;padding:0 14px 14px;overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:60vh;overscroll-behavior:contain;">
+    <div id="mfs-pmq-body" style="display:none;padding:0 14px max(24px,env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:calc(100dvh - 90px);overscroll-behavior:contain;">
 
       <!-- SECTION: Site & Access -->
       <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3);margin:10px 0 6px;">Site &amp; Access</div>
