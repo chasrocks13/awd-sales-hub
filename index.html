@@ -3628,7 +3628,8 @@ function _openMeasPrintReport(contactName){
     try{
       const allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
       let projId = null;
-      Object.keys(allProj).forEach(function(pid){ var p=allProj[pid]; if((p.contact||p.contactName)===contactName) projId=pid; });
+      const _cnL=(contactName||'').trim().toLowerCase();
+      Object.keys(allProj).forEach(function(pid){ var p=allProj[pid]; var pc=((p.contact||p.contactName||p.name)||'').trim().toLowerCase(); if(pc&&pc===_cnL) projId=pid; });
       if(!projId) return;
       const localKey = 'awd-fs-canvas-'+projId;
       if(localStorage.getItem(localKey)) return; // already have it
@@ -3799,7 +3800,8 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
   try{
     const allProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
     let fpId=null;
-    Object.keys(allProj).forEach(pid=>{const p=allProj[pid];if((p.contact||p.contactName)===contactName) fpId=pid;});
+    const _cnLower=(contactName||'').trim().toLowerCase();
+    Object.keys(allProj).forEach(pid=>{const p=allProj[pid];const pc=((p.contact||p.contactName||p.name)||'').trim().toLowerCase();if(pc&&pc===_cnLower) fpId=pid;});
     if(fpId){
       const els=JSON.parse(localStorage.getItem('awd-fs-canvas-'+fpId)||'{}');
       const proj=allProj[fpId]; const floors=(proj.floors&&proj.floors.length)?proj.floors:[0];
@@ -18960,6 +18962,12 @@ window.addEventListener('beforeunload', ()=>{
       <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3);margin:12px 0 6px;">Construction Notes</div>
       <textarea id="pmq-constrNotes" rows="4" oninput="mfsPmqSave()" placeholder="Pre-construction meeting needed, reframing required, special instructions for crew…"
         style="width:100%;background:#0a1628;border:1px solid rgba(255,255,255,.15);border-radius:8px;color:#e0e0ff;font-size:12px;padding:8px 10px;resize:vertical;outline:none;line-height:1.5;box-sizing:border-box;"></textarea>
+
+      <!-- Save button -->
+      <button onclick="mfsPmqSave();this.textContent='✓ Saved';this.style.background='rgba(0,212,170,.25)';this.style.color='#00d4aa';setTimeout(()=>{this.textContent='Save Questionnaire';this.style.background='rgba(0,212,170,.12)';this.style.color='rgba(0,212,170,.8)';},2000);"
+        style="margin-top:14px;width:100%;padding:11px;background:rgba(0,212,170,.12);border:1px solid rgba(0,212,170,.3);border-radius:9px;color:rgba(0,212,170,.8);font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.04em;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">
+        Save Questionnaire
+      </button>
 
     </div>
   </div>
