@@ -3555,38 +3555,89 @@ function _vmeasRender(contactName, safeId){
 
 function _openMeasPrintReport(contactName){
   const arr = getMeasurements(contactName);
-  if(typeof _sbPushAllLocalPhotos === 'function'){
-    _sbPushAllLocalPhotos().catch(()=>{});
-  }
-  // Helper: try local IndexedDB first, fall back to Supabase storage
-  function _photoGetWithFallback(key){
-    return _measPhotoGet(key).then(function(url){
-      if(url) return url;
-      // Not in local IndexedDB — try Supabase
-      if(!SB||!SB.client||!SB.user) return null;
-      var path = SB.user.id+'/'+key+'.jpg';
-      return SB.client.storage.from('meas-photos').download(path).then(function(res){
-        if(res.error||!res.data) return null;
-        return new Promise(function(resolve){
-          var reader = new FileReader();
-          reader.onload = function(e){ resolve(e.target.result||null); };
-          reader.onerror = function(){ resolve(null); };
-          reader.readAsDataURL(res.data);
-        });
-      }).catch(function(){ return null; });
-    });
-  }
-  const promises = [];
-  arr.forEach(m=>{
-    _measNormalizeSlots(m);
-    m.photoSlots.forEach((filled, si)=>{
-      if(!filled) return;
-      promises.push(_photoGetWithFallback(_measPhotoKey(m.id, si)).then(url=>({id:m.id, si, url})));
-    });
-  });
-  Promise.all(promises).then(results=>{
+  if(typeof _sbPushAllLocalPhotos === 'function') _sbPushAllLocalPhotos().catch(()=>{});
+
+  // Build set of all photo keys for this contact (local photoSlots + any in Supabase)
+  async function _buildPhotoMap(){
     const photoMap = {};
-    results.forEach(r=>{ if(r.url){ if(!photoMap[r.id]) photoMap[r.id]={}; photoMap[r.id][r.si]=r.url; } });
+
+    // 1. Collect keys from local photoSlots (this device's data)
+    const localKeys = [];
+    arr.forEach(m=>{
+      _measNormalizeSlots(m);
+      m.photoSlots.forEach((filled,si)=>{ if(filled) localKeys.push({id:m.id,si,key:_measPhotoKey(m.id,si)}); });
+    });
+
+    // 2. Also ask Supabase for ALL photo keys for these measurement IDs
+    //    (catches photos taken on another device where photoSlots wasn't synced here)
+    const measIds = arr.map(m=>m.id).filter(Boolean);
+    let sbKeys = [];
+    if(SB&&SB.client&&SB.user&&measIds.length){
+      try{
+        const {data} = await SB.client.from('awd_meas_photos')
+          .select('photo_key,storage_path')
+          .eq('user_id',SB.user.id);
+        if(data&&data.length){
+          // Filter to keys that belong to this contact's measurements
+          const idSet = new Set(measIds);
+          // photo_key format: measId  or  measId-{slot}
+          data.forEach(row=>{
+            if(!row.photo_key||!row.storage_path) return;
+            const parts = row.photo_key.split('-');
+            const baseId = parts.length>1 ? parts.slice(0,-1).join('-') : row.photo_key;
+            const si = parts.length>1 ? parseInt(parts[parts.length-1],10) : 0;
+            if(idSet.has(baseId)||idSet.has(row.photo_key)){
+              // Find the measurement id
+              const measId = idSet.has(baseId)?baseId:row.photo_key;
+              const slot = isNaN(si)?0:si;
+              sbKeys.push({id:measId,si:slot,key:row.photo_key,path:row.storage_path});
+            }
+          });
+        }
+      }catch(e){}
+    }
+
+    // 3. Merge local + Supabase keys (deduplicate)
+    const allKeys = [...localKeys];
+    sbKeys.forEach(sk=>{
+      if(!allKeys.find(lk=>lk.key===sk.key)) allKeys.push(sk);
+    });
+
+    // 4. Load each photo: local IndexedDB first, then Supabase storage
+    await Promise.all(allKeys.map(async ({id,si,key,path})=>{
+      let url = await _measPhotoGet(key).catch(()=>null);
+      if(!url&&SB&&SB.client&&SB.user){
+        const storagePath = path || (SB.user.id+'/'+key+'.jpg');
+        try{
+          const {data:blob,error} = await SB.client.storage.from('meas-photos').download(storagePath);
+          if(!error&&blob){
+            url = await new Promise(r=>{ const rd=new FileReader(); rd.onload=e=>r(e.target.result); rd.readAsDataURL(blob); });
+            if(url) await _measPhotoSave(key,url).catch(()=>{});
+          }
+        }catch(e){}
+      }
+      if(url){ if(!photoMap[id]) photoMap[id]={}; photoMap[id][si]=url; }
+    }));
+
+    return photoMap;
+  }
+
+  // Also pre-fetch floor plan canvas from Supabase if not in localStorage
+  async function _ensureFloorPlanCanvas(){
+    if(!SB||!SB.client||!SB.user) return;
+    try{
+      const allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
+      let projId = null;
+      Object.keys(allProj).forEach(function(pid){ var p=allProj[pid]; if((p.contact||p.contactName)===contactName) projId=pid; });
+      if(!projId) return;
+      const localKey = 'awd-fs-canvas-'+projId;
+      if(localStorage.getItem(localKey)) return; // already have it
+      const {data} = await SB.client.from('awd_fs_canvas').select('elements').eq('project_id',projId).single();
+      if(data&&data.elements) try{ localStorage.setItem(localKey,JSON.stringify(data.elements)); }catch(e){}
+    }catch(e){}
+  }
+
+  Promise.all([_buildPhotoMap(), _ensureFloorPlanCanvas()]).then(([photoMap])=>{
     _openMeasPrintWindow(contactName, arr, photoMap);
     _kanbanAddMeasTask(contactName, arr);
   });
