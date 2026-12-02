@@ -907,7 +907,7 @@ html[data-theme='dark'] .prop-map-frame{background:var(--navy2);}
 .cc-initials-avatar{width:52px;height:52px;border-radius:50%;background:rgba(0,212,170,.1);border:1.5px solid rgba(0,212,170,.3);display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:var(--gold2);transition:box-shadow .25s,border-color .25s,background .25s;cursor:default;}
 .cc-initials-avatar:hover{box-shadow:0 0 0 3px rgba(0,212,170,.15),0 0 20px rgba(0,212,170,.35);border-color:rgba(0,212,170,.65);background:rgba(0,212,170,.18);}
 /* 5 — Skeleton shimmer */
-.meas-row{background:var(--off);border:1px solid var(--border);border-radius:6px;padding:8px 10px;overflow-x:hidden;}
+.meas-row{background:var(--off);border:1px solid var(--border);border-radius:6px;padding:8px 10px;overflow-x:hidden;min-height:185px;}
 .meas-row input[type=text]:focus,.meas-row input[type=number]:focus{border-color:var(--text);}
 html[data-theme='dark'] .meas-row{background:rgba(255,255,255,.03);border-color:var(--border);}
 html[data-theme='dark'] .meas-row input{background:#252a3a!important;color:var(--text)!important;border-color:var(--border)!important;}
@@ -3639,6 +3639,7 @@ function _openMeasPrintReport(contactName){
     }catch(e){}
   }
 
+  if(typeof mfsPmqSave==='function') try{ mfsPmqSave(); }catch(e){}
   Promise.all([_buildPhotoMap(), _ensureFloorPlanCanvas()]).then(([photoMap])=>{
     _openMeasPrintWindowJsPDF(contactName, arr, photoMap).catch(err=>{
       console.error('[PDF]',err);
@@ -3658,14 +3659,27 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     });
   }
   const {jsPDF}=window.jspdf;
-  const NAV=[19,41,59],TEA=[5,92,89],SLA=[74,97,110];
-  const PAL=[242,247,247],BRD=[209,222,223],HLB=[176,222,222],WHT=[255,255,255];
+  // Dark theme palette
+  const BG  =[18,20,23];      // #121417 page background
+  const HDR =[23,25,28];      // #17191C top header
+  const PNL =[40,45,52];      // #282D34 panels/unit headers
+  const PHT =[29,33,39];      // #1D2127 photo card bg
+  const BRD =[72,82,95];      // #48525F borders
+  const PRI =[245,247,250];   // #F5F7FA primary text
+  const SEC =[166,175,186];   // #A6AFBA secondary/muted
+  const ORG =[255,170,97];    // #FFAA61 orange accent
+  const WHT =[255,255,255];
+  // Legacy aliases so questionnaire/notes code still compiles
+  const NAV=PNL,TEA=ORG,SLA=SEC,PAL=PNL,HLB=ORG;
   const PW=612,ML=32,CW=548;
   const today=new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
   const apts=typeof appointments!=='undefined'?appointments:[];
   const _apt=apts.find(a=>a.name===contactName&&a.address)||apts.find(a=>a.name===contactName)||{};
   const _cn=(typeof contactNotes!=='undefined'?contactNotes[contactName]:{})||{};
-  const pmq=_cn.pmq||{};
+  const pmq=Object.assign({},_cn.pmq||{});
+  ['height','access','scaffold','extrahands','pre78','walltype','cladding','rot','alwrap','homeDuring',
+   'blinds','alarm','furniture','otherTrades','caulkColor','trimProfile','extTrimProfile','constrNotes'
+  ].forEach(function(k){var el=document.getElementById('pmq-'+k);if(el&&el.value) pmq[k]=el.value;});
   const _addr=_apt.address||_cn.address||'';
   const _phone=_apt.phone||_cn.phone||'';
   const _email=_cn.measEmail||_apt.email||'';
@@ -3677,15 +3691,25 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
   const totalPages=1+Math.ceil(measArr.length/2);
   const doc=new jsPDF({orientation:'portrait',unit:'pt',format:'letter'});
   function st(font,size,color){doc.setFont('helvetica',font);doc.setFontSize(size);doc.setTextColor(...color);}
+  function bgPage(){doc.setFillColor(...BG);doc.rect(0,0,PW,792,'F');}
+  function accentBar(x,y,h){doc.setFillColor(...ORG);doc.rect(x,y,3,h,'F');}
   function drawHeader(label,title,subtitle){
-    doc.setFillColor(...NAV); doc.rect(0,0,PW,94,'F');
-    st('bold',9,HLB); doc.text(label,ML,26);
-    st('bold',25,WHT); doc.text(title,ML,57,{maxWidth:CW});
-    st('normal',10,WHT); doc.text(subtitle,ML,77);
+    bgPage();
+    doc.setFillColor(...HDR); doc.rect(0,0,PW,94,'F');
+    // Orange accent stripe on left of header
+    doc.setFillColor(...ORG); doc.rect(0,0,4,94,'F');
+    st('bold',8,ORG); doc.text(label,ML+6,24);
+    // Title: uppercase, fit to width
+    doc.setFont('helvetica','bold'); doc.setTextColor(...PRI);
+    const titleUC=title.toUpperCase();
+    let tSize=36; doc.setFontSize(tSize);
+    while(doc.getTextWidth(titleUC)>CW-8&&tSize>18){tSize--;doc.setFontSize(tSize);}
+    doc.text(titleUC,ML+6,60);
+    st('normal',10,SEC); doc.text(subtitle,ML+6,78);
   }
   function drawFooter(pageNum,total){
     doc.setDrawColor(...BRD); doc.setLineWidth(0.5); doc.line(ML,755,580,755);
-    st('bold',8,SLA);
+    st('bold',8,SEC);
     doc.text(contactName.toUpperCase()+'  |  FIELD MEASUREMENTS',ML,773);
     doc.text(pageNum+' / '+total,PW-ML,773,{align:'right'});
   }
@@ -3704,19 +3728,29 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     });
   }
   async function drawCard(m,unitNum,cardY){
-    doc.setDrawColor(...BRD); doc.setLineWidth(0.5);
-    doc.setFillColor(...WHT); doc.rect(ML,cardY,CW,312,'FD');
-    doc.setFillColor(...PAL); doc.rect(ML,cardY,CW,73,'F');
+    const CARD_H=312;
+    // Card background
+    doc.setFillColor(...PHT); doc.setDrawColor(...BRD); doc.setLineWidth(0.5);
+    doc.rect(ML,cardY,CW,CARD_H,'FD');
+    // Unit header band
+    doc.setFillColor(...PNL); doc.rect(ML,cardY,CW,73,'F');
     doc.setDrawColor(...BRD); doc.line(ML,cardY+73,ML+CW,cardY+73);
-    st('bold',9,TEA); doc.text('UNIT '+String(unitNum).padStart(2,'0'),45,cardY+17);
-    st('bold',17,NAV); doc.text(m.loc||'No location',45,cardY+38,{maxWidth:290});
-    st('bold',19,NAV);
-    if(m.w&&m.h) doc.text(m.w+' \xD7 '+m.h+' in',45,cardY+62);
-    st('bold',10,NAV);
+    // Orange accent bar on header left
+    accentBar(ML,cardY,73);
+    // Unit label (orange)
+    st('bold',8,ORG); doc.text('UNIT '+String(unitNum).padStart(2,'0'),ML+10,cardY+16);
+    // Room name (white, semibold)
+    st('bold',16,PRI); doc.text(m.loc||'No location',ML+10,cardY+36,{maxWidth:285});
+    // Dimensions (orange, large)
+    st('bold',22,ORG);
+    if(m.w&&m.h) doc.text(m.w+' \xD7 '+m.h+' in',ML+10,cardY+62);
+    // Product type + install (right side, white semibold)
+    st('bold',10,PRI);
     let prodLine=(m.prodType||'')+(m.install&&isWin(m.prodType)?'  •  '+m.install:'');
-    if(prodLine) doc.text(prodLine,355,cardY+28,{maxWidth:220});
+    if(prodLine) doc.text(prodLine,355,cardY+22,{maxWidth:220});
+    // Details chips (secondary)
     const deets=[
-      parseInt(m.qty)>1?'Qty '+m.qty:null,
+      parseInt(m.qty)>1?'QTY: '+m.qty:null,
       m.wide&&isWin(m.prodType)?m.wide:null,
       m.glassPackage||null,
       m.grids&&m.grids!=='Clear'?m.grids:null,
@@ -3727,16 +3761,27 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
       m.sashLimiter?'Sash Limiter':null,
     ].filter(Boolean);
     if(deets.length){
-      st('normal',10,SLA);
-      doc.text(doc.splitTextToSize(deets.join('  •  '),220).slice(0,2),355,cardY+47);
+      st('normal',9,SEC);
+      doc.text(doc.splitTextToSize(deets.join('  •  '),220).slice(0,2),355,cardY+38);
+    }
+    // Color line: Int / Ext / Hardware
+    const _colorParts=[
+      _cn.colorInt?'Int: '+_cn.colorInt:null,
+      _cn.colorExt?'Ext: '+_cn.colorExt:null,
+      m.hardwareFinish?'Hardw: '+m.hardwareFinish:null,
+    ].filter(Boolean);
+    if(_colorParts.length){
+      st('bold',8,SEC);
+      doc.text(_colorParts.join('  •  '),355,cardY+56,{maxWidth:220});
     }
     if(m.notes){
-      st('normal',9,SLA);
-      doc.text(doc.splitTextToSize(m.notes,CW-20).slice(0,1),ML+8,cardY+78);
+      st('normal',9,SEC);
+      doc.text(doc.splitTextToSize(m.notes,CW-20).slice(0,1),ML+10,cardY+78);
     }
+    // Photos
     const slots=photoMap[m.id]||{};
     const labels=['Outside','Inside','Detail'];
-    const photoY=cardY+81,photoH=210,colW=176,gap=4;
+    const photoY=cardY+83,photoH=208,colW=176,gap=4;
     const filled=labels.filter((_,si)=>slots[si]);
     if(filled.length){
       const totalW=filled.length*colW+(filled.length-1)*gap;
@@ -3745,87 +3790,172 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
       for(let si=0;si<3;si++){
         if(!slots[si]) continue;
         const px=startX+col*(colW+gap);
-        doc.setFillColor(...PAL); doc.rect(px,photoY,colW,photoH,'F');
+        doc.setFillColor(...PHT); doc.rect(px,photoY,colW,photoH,'F');
         await fitImg(slots[si],px,photoY,colW,photoH);
-        st('bold',9,SLA); doc.text(labels[si],px+colW/2,cardY+305,{align:'center'});
+        st('normal',8,SEC); doc.text(labels[si],px+colW/2,cardY+305,{align:'center'});
         col++;
       }
     } else {
-      st('normal',11,SLA); doc.text('No photo on file',ML+CW/2,photoY+photoH/2,{align:'center'});
+      st('normal',10,SEC); doc.text('No photo on file',ML+CW/2,photoY+photoH/2,{align:'center'});
     }
   }
   // PAGE 1 — JOB OVERVIEW
   drawHeader('ASHEVILLE WINDOW & DOOR / FIELD MEASUREMENT PACKET',contactName,(_cn.colorLine||'Field Measurement Packet')+'  •  '+today);
-  doc.setFillColor(...PAL); doc.rect(ML,107,CW,66,'F');
-  doc.setDrawColor(...BRD); doc.rect(ML,107,CW,66,'S');
-  st('bold',9,TEA); doc.text('JOB SITE',ML+12,122);
-  st('normal',10,NAV); if(_addr) doc.text(_addr,ML+12,136,{maxWidth:230});
-  st('normal',9,SLA);
-  let cy=148; if(_phone){doc.text(_phone,ML+12,cy);cy+=12;} if(_email){doc.text(_email,ML+12,cy);}
-  st('bold',9,TEA); doc.text('MEASUREMENTS',ML+300,122);
-  st('normal',10,NAV); doc.text(arr.length+' entries  ·  '+totalQty+' total units',ML+300,136);
-  st('normal',9,SLA);
-  doc.text(doc.splitTextToSize(Object.entries(typeCounts).map(([t,n])=>n+' '+t).join('  ·  '),230).slice(0,2),ML+300,150);
-  if(_addr){
-    st('bold',9,TEA); doc.text('↗ Directions',ML+300,165);
-    doc.link(ML+300,158,65,10,{url:'https://maps.google.com/?q='+encodeURIComponent(_addr)});
-  }
-  st('bold',16,NAV); doc.text('Site questionnaire',ML,196);
+  // Job Site + Measurements info box — dynamic height based on content
+  const _addrLines=_addr?doc.setFont('helvetica','normal').setFontSize(10)&&doc.splitTextToSize(_addr,230):[];
+  const _infoH=Math.max(76, 20+_addrLines.length*13+(_phone?13:0)+(_email?13:0)+10);
+  doc.setFillColor(...PNL); doc.rect(ML,107,CW,_infoH,'F');
+  doc.setDrawColor(...BRD); doc.setLineWidth(0.5); doc.rect(ML,107,CW,_infoH,'S');
+  accentBar(ML,107,_infoH);
+  // Left: Job Site
+  st('bold',8,ORG); doc.text('JOB SITE',ML+10,122);
+  let cy=135;
+  if(_addrLines.length){st('normal',10,PRI); doc.text(_addrLines,ML+10,cy); cy+=_addrLines.length*13;}
+  if(_phone){cy+=2; st('normal',9,SEC); doc.text(_phone,ML+10,cy); cy+=12;}
+  if(_email){st('normal',9,SEC); doc.text(_email,ML+10,cy);}
+  // Right: Measurements
+  const RX=ML+290;
+  st('bold',8,ORG); doc.text('MEASUREMENTS',RX,122);
+  st('bold',13,PRI); doc.text(arr.length+' entries  ·  '+totalQty+' total units',RX,138);
+  st('normal',9,SEC);
+  doc.text(doc.splitTextToSize(Object.entries(typeCounts).map(([t,n])=>n+' '+t).join('  ·  '),240).slice(0,2),RX,153);
+  // Site questionnaire heading
+  const _qHeadY=107+_infoH+14;
+  st('bold',18,PRI); doc.text('SITE QUESTIONNAIRE',ML,_qHeadY);
   const qSecs=[
     {t:'Site & Access',f:[['Height off ground',pmq.height],['Access / Staging',pmq.access],['Scaffolding',pmq.scaffold],['Extra hands',pmq.extrahands]]},
-    {t:'House',f:[['Built before 1978',pmq.pre78],['Wall type',pmq.walltype],['Exterior cladding',pmq.cladding],['Rot',pmq.rot],['Alum. wrap',pmq.alwrap]]},
+    {t:'House',f:[['Built before 1978',pmq.pre78],['Wall type',pmq.walltype],['Exterior cladding',pmq.cladding],['Rot',pmq.rot],['Alum. wrap',pmq.alwrap],['Customer home during install',pmq.homeDuring]]},
     {t:'In the Way',f:[['Blinds / curtains',pmq.blinds],['Alarm sensors',pmq.alarm],['Plants / furniture',pmq.furniture],['Other trades',pmq.otherTrades]]},
     {t:'Trim & Finish',f:[['Caulk color',pmq.caulkColor],['Interior trim',pmq.trimProfile],['Exterior trim',pmq.extTrimProfile]]},
   ];
-  [{x:ML,y:207},{x:312,y:207},{x:ML,y:288},{x:312,y:288}].forEach(({x,y},idx)=>{
-    const sec=qSecs[idx];
-    doc.setFillColor(...PAL); doc.rect(x,y,268,73,'F');
-    doc.setDrawColor(...BRD); doc.rect(x,y,268,73,'S');
-    st('bold',9,TEA); doc.text(sec.t.toUpperCase(),x+8,y+13);
-    let fy=y+25;
-    sec.f.forEach(([lbl,val])=>{
-      if(!val||fy>y+67) return;
-      st('bold',8,SLA); doc.text(lbl,x+8,fy);
-      st('normal',10,NAV); doc.text(doc.splitTextToSize(String(val),252)[0],x+8,fy+10);
-      fy+=22;
-    });
+  const Q_ROW=22, Q_HDR=18, Q_PAD=10, Q_GAP=6, Q_BOX_W=268;
+  // Calculate dynamic height for each section based on filled fields
+  qSecs.forEach(sec=>{
+    const filled=sec.f.filter(([,v])=>v);
+    sec.filled=filled;
+    sec.boxH=Q_HDR+filled.length*Q_ROW+Q_PAD;
+    if(sec.boxH<42) sec.boxH=42;
   });
-  const notesTxt=_cn.notes||_cn.siteNotes||'';
-  doc.setFillColor(...PAL); doc.rect(ML,370,CW,80,'F');
-  doc.setDrawColor(...BRD); doc.rect(ML,370,CW,80,'S');
-  st('bold',9,TEA); doc.text('CONSTRUCTION NOTES',ML+8,384);
-  if(notesTxt){st('normal',10,NAV);doc.text(doc.splitTextToSize(notesTxt,CW-16).slice(0,4),ML+8,398);}
-  else{st('normal',9,SLA);doc.text('None',ML+8,398);}
-  st('bold',14,NAV); doc.text('Floor plan',ML,468);
+  // Filter out entirely empty sections before laying out
+  const qPairs=[[qSecs[0],qSecs[1]],[qSecs[2],qSecs[3]]].map(pair=>pair.filter(s=>s.filled.length>0));
+  let _qY=_qHeadY+10;
+  qPairs.forEach(pair=>{
+    if(!pair.length) return;
+    const rowH=Math.max(...pair.map(s=>s.boxH));
+    const positions=pair.length===2?[{s:pair[0],x:ML},{s:pair[1],x:312}]:[{s:pair[0],x:ML}];
+    positions.forEach(({s:sec,x})=>{
+      const h=rowH, y=_qY;
+    doc.setFillColor(...PNL); doc.rect(x,y,Q_BOX_W,h,'F');
+    doc.setDrawColor(...BRD); doc.setLineWidth(0.5); doc.rect(x,y,Q_BOX_W,h,'S');
+    accentBar(x,y,h);
+    st('bold',8,ORG); doc.text(sec.t.toUpperCase(),x+8,y+13);
+    let fy=y+Q_HDR+6;
+    sec.filled.forEach(([lbl,val])=>{
+      if(fy>y+h-6) return;
+      // Label (muted gray, small)
+      st('bold',7,SEC); doc.text(lbl,x+8,fy);
+      // Answer (white, below label with clear gap)
+      st('normal',9.5,PRI); doc.text(doc.splitTextToSize(String(val),Q_BOX_W-16)[0],x+8,fy+12);
+      fy+=Q_ROW;
+    });
+    });
+    _qY+=rowH+Q_GAP;
+  });
+  const notesY=_qY;
+  const notesTxt=pmq.constrNotes||_cn.notes||_cn.siteNotes||'';
+  doc.setFillColor(...PNL); doc.rect(ML,notesY,CW,55,'F');
+  doc.setDrawColor(...BRD); doc.setLineWidth(0.5); doc.rect(ML,notesY,CW,55,'S');
+  accentBar(ML,notesY,55);
+  st('bold',8,ORG); doc.text('CONSTRUCTION NOTES',ML+8,notesY+14);
+  if(notesTxt){st('normal',9,PRI);doc.text(doc.splitTextToSize(notesTxt,CW-16).slice(0,3),ML+8,notesY+27);}
+  else{st('normal',9,SEC);doc.text('None',ML+8,notesY+27);}
+  const fpLabelY=notesY+55+10;
+  st('bold',18,PRI); doc.text('FLOOR PLAN',ML,fpLabelY);
   try{
-    // Rasterize the live SVG already rendered in the measurement sheet — matches exactly what the user sees
-    const fpSvg=document.getElementById('mfs-fp-svg');
-    const fpWrap=document.getElementById('mfs-floorplan-wrap');
-    const hasFp=fpWrap&&fpWrap.style.display!=='none'&&fpSvg&&fpSvg.querySelector('#mfs-fp-root')&&fpSvg.querySelector('#mfs-fp-root').children.length>0;
-    if(hasFp){
-      // Fixed viewBox 800x300 — matches the boundary rect drawn in the studio
-      const FP_VB_W=800, FP_VB_H=300;
-      const RASTER_W=1600, RASTER_H=600; // 2x for crisp output
-      const svgClone=fpSvg.cloneNode(true);
-      svgClone.setAttribute('width',RASTER_W); svgClone.setAttribute('height',RASTER_H);
-      svgClone.setAttribute('viewBox','0 0 '+FP_VB_W+' '+FP_VB_H);
-      // Remove boundary guide rect and placeholder text — not for print
-      const bnd=svgClone.querySelector('#mfs-fp-boundary'); if(bnd)bnd.remove();
-      svgClone.querySelectorAll('text').forEach(t=>{if((t.getAttribute('fill')||'').includes('0.18'))t.remove();});
-      // White background
-      const bg=document.createElementNS('http://www.w3.org/2000/svg','rect');
-      bg.setAttribute('width',FP_VB_W);bg.setAttribute('height',FP_VB_H);bg.setAttribute('fill','#ffffff');
-      svgClone.insertBefore(bg,svgClone.firstChild);
-      // Remove grid pattern fill (white bg replaces it)
-      svgClone.querySelectorAll('rect[fill*="mfs-fp-grid"]').forEach(r=>r.remove());
-      // Restyle for print
-      svgClone.querySelectorAll('line').forEach(l=>{l.setAttribute('stroke','#13293B');});
-      svgClone.querySelectorAll('text').forEach(t=>{
-        const fill=t.getAttribute('fill')||'';
-        if(fill.includes('255,220,80')||fill.includes('yellow')) t.setAttribute('fill','#b06000');
-        else if(!fill.includes('#')) t.setAttribute('fill','#1a3a3a');
+    // Re-render floor plan from raw data with a tight bounding-box viewBox — exact match to studio layout
+    var _fpProjId=null, _fpElements=null;
+    try{
+      var _fpAllProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
+      Object.keys(_fpAllProj).forEach(function(pid){
+        var _pp=_fpAllProj[pid]; if((_pp.contact||_pp.contactName)===contactName){ _fpProjId=pid; }
       });
-      const svgStr=new XMLSerializer().serializeToString(svgClone);
+      if(_fpProjId) _fpElements=JSON.parse(localStorage.getItem('awd-fs-canvas-'+_fpProjId)||'{}');
+    }catch(e){}
+    var _fpFloor=_fpProjId+'-0';
+    var _fpFl=(_fpElements&&_fpElements[_fpFloor])||{walls:[],markers:[],rooms:[],waypoints:[]};
+    if(!_fpFl.waypoints) _fpFl.waypoints=[];
+    var _fpHasContent=(_fpFl.walls&&_fpFl.walls.length)||(_fpFl.rooms&&_fpFl.rooms.length)||(_fpFl.markers&&_fpFl.markers.length)||(_fpFl.waypoints&&_fpFl.waypoints.length>1);
+    if(_fpProjId && _fpHasContent){
+      // Bounding box of all drawn elements
+      var _fpXs=[], _fpYs=[];
+      (_fpFl.walls||[]).forEach(function(w){_fpXs.push(w.x1,w.x2);_fpYs.push(w.y1,w.y2);});
+      (_fpFl.markers||[]).forEach(function(m){_fpXs.push(m.x);_fpYs.push(m.y);});
+      (_fpFl.rooms||[]).forEach(function(r){_fpXs.push(r.x);_fpYs.push(r.y);});
+      (_fpFl.waypoints||[]).forEach(function(w){_fpXs.push(w.x);_fpYs.push(w.y);});
+      var _fpPAD=28;
+      var _fpMinX=Math.min.apply(null,_fpXs)-_fpPAD, _fpMinY=Math.min.apply(null,_fpYs)-_fpPAD;
+      var _fpMaxX=Math.max.apply(null,_fpXs)+_fpPAD, _fpMaxY=Math.max.apply(null,_fpYs)+_fpPAD;
+      var _fpVbW=_fpMaxX-_fpMinX, _fpVbH=_fpMaxY-_fpMinY;
+      // Build SVG string directly from element data — no dependency on live DOM
+      var NS='http://www.w3.org/2000/svg';
+      var _fpSvg=document.createElementNS(NS,'svg');
+      _fpSvg.setAttribute('xmlns',NS);
+      _fpSvg.setAttribute('viewBox',_fpMinX+' '+_fpMinY+' '+_fpVbW+' '+_fpVbH);
+      // White background
+      var _fpBg=document.createElementNS(NS,'rect');
+      _fpBg.setAttribute('x',_fpMinX);_fpBg.setAttribute('y',_fpMinY);
+      _fpBg.setAttribute('width',_fpVbW);_fpBg.setAttribute('height',_fpVbH);_fpBg.setAttribute('fill','#ffffff');
+      _fpSvg.appendChild(_fpBg);
+      function _fpEl(tag,attrs){
+        var e=document.createElementNS(NS,tag);
+        Object.keys(attrs).forEach(function(k){e.setAttribute(k,attrs[k]);});
+        return e;
+      }
+      // Walls
+      (_fpFl.walls||[]).forEach(function(w){
+        _fpSvg.appendChild(_fpEl('line',{x1:w.x1,y1:w.y1,x2:w.x2,y2:w.y2,
+          stroke:'#13293B','stroke-width':'2.5','stroke-linecap':'round'}));
+      });
+      // Room labels
+      (_fpFl.rooms||[]).forEach(function(r){
+        var t=_fpEl('text',{x:r.x,y:r.y,'text-anchor':'middle','dominant-baseline':'middle',
+          fill:r.isText?'#8B6000':'#555555','font-size':'11','font-weight':r.isText?'600':'400',
+          'font-family':'Arial,sans-serif'});
+        t.textContent=r.label; _fpSvg.appendChild(t);
+      });
+      // Waypoint path
+      if((_fpFl.waypoints||[]).length>1){
+        var _fpPts=_fpFl.waypoints.map(function(w){return w.x+','+w.y;}).join(' ');
+        _fpSvg.appendChild(_fpEl('polyline',{points:_fpPts,fill:'none',
+          stroke:'#b06000','stroke-width':'2','stroke-dasharray':'5 4','stroke-linecap':'round'}));
+      }
+      // Waypoints
+      (_fpFl.waypoints||[]).forEach(function(w){
+        var R=9;
+        _fpSvg.appendChild(_fpEl('circle',{cx:w.x,cy:w.y,r:R,fill:w.num===1?'#27ae60':'#e67e22',stroke:'#fff','stroke-width':'1.2'}));
+        var t=_fpEl('text',{x:w.x,y:w.y,'text-anchor':'middle','dominant-baseline':'middle',
+          fill:'#fff','font-size':'7','font-weight':'700','font-family':'Arial,sans-serif'});
+        t.textContent=w.num; _fpSvg.appendChild(t);
+      });
+      // Window/door markers
+      (_fpFl.markers||[]).forEach(function(m){
+        var isW=m.kind==='window'; var W2=28,H2=12;
+        var g=_fpEl('g',{transform:'translate('+m.x+','+m.y+')'});
+        g.appendChild(_fpEl('rect',{x:-W2/2,y:-H2/2,width:W2,height:H2,rx:2,
+          fill:isW?'rgba(96,180,255,0.3)':'rgba(180,140,255,0.3)',
+          stroke:isW?'#2070c0':'#8040c0','stroke-width':'1.2'}));
+        var t=_fpEl('text',{x:0,y:0,'text-anchor':'middle','dominant-baseline':'middle',
+          fill:'#111','font-size':'8','font-weight':'700','font-family':'Arial,sans-serif'});
+        t.textContent=m.label; g.appendChild(t); _fpSvg.appendChild(g);
+      });
+      // Rasterize
+      const SCALE=2;
+      const fpY=fpLabelY+10, maxH=175;
+      const pdfAspect=_fpVbW/_fpVbH;
+      const pdfW=CW, pdfH=Math.min(maxH,Math.round(CW/pdfAspect));
+      const RASTER_W=Math.round(pdfW*SCALE), RASTER_H=Math.round(pdfH*SCALE);
+      _fpSvg.setAttribute('width',RASTER_W); _fpSvg.setAttribute('height',RASTER_H);
+      const svgStr=new XMLSerializer().serializeToString(_fpSvg);
       await new Promise(resolve=>{
         const img=new Image();
         img.onload=()=>{
@@ -3833,9 +3963,6 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
           const ctx=cvs.getContext('2d');
           ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,RASTER_W,RASTER_H);
           ctx.drawImage(img,0,0,RASTER_W,RASTER_H);
-          // Fit into PDF space: full content width, max 206pt tall (matches 800:300 aspect ratio at CW=548)
-          const fpY=478, maxH=206;
-          const pdfW=CW, pdfH=Math.min(maxH,Math.round(CW*(FP_VB_H/FP_VB_W)));
           const fpX=ML+(CW-pdfW)/2;
           try{doc.addImage(cvs.toDataURL('image/jpeg',0.95),'JPEG',fpX,fpY,pdfW,pdfH);}catch(e){}
           resolve();
@@ -3843,8 +3970,8 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
         img.onerror=resolve;
         img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgStr);
       });
-    }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,500);}
-  }catch(e){st('normal',10,SLA);doc.text('Floor plan unavailable',ML,500);}
+    }else{st('normal',10,SLA);doc.text('No floor plan on file',ML,fpLabelY+20);}
+  }catch(e){st('normal',10,SLA);doc.text('Floor plan unavailable',ML,fpLabelY+20);}
   drawFooter(1,totalPages);
   // MEASUREMENT PAGES — 2 cards per page
   const pFO=['Main','Upper','Basement','Other'];
@@ -3861,9 +3988,15 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
   }
   const blob=doc.output('blob');
   const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');
-  a.href=url; a.download=contactName.replace(/[^\w\s]/g,'_')+' - Field Measurements.pdf';
-  a.click(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+  const fileName=contactName.replace(/[^\w\s]/g,'_')+' - Field Measurements.pdf';
+  // Open in new tab so user can review and save manually
+  const win=window.open(url,'_blank');
+  if(!win){
+    // Popup blocked — fall back to download
+    const a=document.createElement('a');
+    a.href=url; a.download=fileName; a.click();
+  }
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
 function _kanbanAddMeasTask(contactName, arr){
@@ -6712,7 +6845,18 @@ async function _sbInit(){
 // ── Measurements storage (localStorage — text only, negligible size) ──
 const MEAS_KEY = 'awd-measurements';
 function getMeasurements(contactName){
-  try{ return (JSON.parse(localStorage.getItem(MEAS_KEY)||'{}'))[contactName]||[]; }catch(e){ return []; }
+  try{
+    const all = JSON.parse(localStorage.getItem(MEAS_KEY)||'{}');
+    const arr = all[contactName]||[];
+    // Ensure every unit has an id — units saved before id was enforced would break delete
+    let patched = false;
+    arr.forEach(function(m){ if(!m.id){ m.id = _measId(); patched = true; } });
+    if(patched){
+      all[contactName] = arr;
+      try{ localStorage.setItem(MEAS_KEY, JSON.stringify(all)); }catch(e){}
+    }
+    return arr;
+  }catch(e){ return []; }
 }
 function saveMeasurementsFor(contactName, arr){
   try{
@@ -17518,9 +17662,12 @@ async function sbLoadAll(){
     if(notesR.data?.length){
       notesR.data.forEach(r=>{
         const e=contactNotes[r.contact_name]||{};
+        const remoteExtra=r.extra||{};
         contactNotes[r.contact_name]={
           ...e,
-          ...(r.extra||{}),
+          ...remoteExtra,
+          // Preserve local pmq if remote doesn't have one (local save may not have synced yet)
+          pmq: (remoteExtra.pmq && Object.keys(remoteExtra.pmq).length) ? remoteExtra.pmq : (e.pmq||remoteExtra.pmq||undefined),
           commSale:r.comm_sale!=null?String(r.comm_sale):e.commSale,
           commPaid:r.comm_paid??e.commPaid,
           commPaidDeposit:r.comm_paid_deposit??e.commPaidDeposit,
@@ -17892,13 +18039,17 @@ window.addEventListener('beforeunload', ()=>{
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 10a6 6 0 1 0-1.8 4.2"/><path d="M16 5v5h-5"/></svg>
             <span class="fs-tool-lbl">Redo</span>
           </button>
-          <button class="fs-tool-btn" id="fst-delete-sel" onclick="fsDeleteSelected()" title="Delete selected item (or tap item then press this)" style="color:rgba(232,100,100,.8);">
+          <button class="fs-tool-btn" id="fst-delete-sel" title="Delete selected item (or hold on mobile)" style="color:rgba(232,100,100,.8);">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="4,6 16,6"/><path d="M8 6V4h4v2"/><rect x="5" y="6" width="10" height="11" rx="1"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="12" y1="10" x2="12" y2="14"/></svg>
             <span class="fs-tool-lbl">Delete</span>
           </button>
           <button class="fs-tool-btn" onclick="fsClearFloor()" title="Clear entire floor plan" style="color:rgba(232,100,100,.65);">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h14M8 6V4h4v2M5 6l1 11h8l1-11"/><path d="M9 10v4M11 10v4"/></svg>
             <span class="fs-tool-lbl">Clear</span>
+          </button>
+          <button class="fs-tool-btn" onclick="fsCenterDrawing()" title="Auto-center all drawing content in the boundary">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="16" height="16" rx="2"/><line x1="10" y1="2" x2="10" y2="18"/><line x1="2" y1="10" x2="18" y2="10"/><circle cx="10" cy="10" r="2.5" fill="currentColor" stroke="none"/></svg>
+            <span class="fs-tool-lbl">Center</span>
           </button>
           <div style="margin-left:auto;display:flex;gap:4px;">
             <button class="fs-tool-btn" onclick="fsZoom(1.25)" title="Zoom In" style="font-size:16px;font-weight:700;">+</button>
@@ -17909,10 +18060,10 @@ window.addEventListener('beforeunload', ()=>{
         <!-- Tool hint bar -->
         <div class="fs-hint-bar" id="fs-hint-bar">👆 Select Move to pan the canvas · tap Room and drag to draw a room</div>
         <!-- Floating selection action bar (shown when something is selected) -->
-        <div id="fs-sel-bar" style="display:none;position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:50;background:#1a2535;border:1px solid rgba(232,100,100,.5);border-radius:10px;padding:5px 8px;display:none;align-items:center;gap:8px;box-shadow:0 4px 16px rgba(0,0,0,.5);white-space:nowrap;">
+        <div id="fs-sel-bar" onclick="event.stopPropagation()" style="display:none;position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:50;background:#1a2535;border:1px solid rgba(232,100,100,.5);border-radius:10px;padding:5px 8px;display:none;align-items:center;gap:8px;box-shadow:0 4px 16px rgba(0,0,0,.5);white-space:nowrap;">
           <span id="fs-sel-label" style="font-size:11px;color:rgba(255,255,255,.6);"></span>
-          <button onclick="fsDeleteSelected()" style="background:rgba(232,80,80,.2);border:1px solid rgba(232,80,80,.5);color:#e85050;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;">🗑 Delete</button>
-          <button onclick="_fsSelected=null;fsRenderCanvas();" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:rgba(255,255,255,.5);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;">✕</button>
+          <button style="background:rgba(232,80,80,.2);border:1px solid rgba(232,80,80,.5);color:#e85050;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;touch-action:manipulation;">🗑 Delete</button>
+          <button onclick="event.stopPropagation();_fsSelected=null;fsRenderCanvas();" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:rgba(255,255,255,.5);border-radius:7px;padding:5px 10px;font-size:12px;cursor:pointer;">✕</button>
         </div>
         <div class="fs-canvas-wrap" id="fs-canvas-wrap">
           <svg id="fs-canvas" class="fs-canvas" xmlns="http://www.w3.org/2000/svg" style="touch-action:none;">
@@ -18815,7 +18966,7 @@ window.addEventListener('beforeunload', ()=>{
     </div>
   </div>
   <!-- Scrollable list — fills all remaining screen height -->
-  <div id="mfs-list" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(185px,auto);gap:8px;align-content:start;"></div>
+  <div id="mfs-list" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;gap:8px;align-content:start;"></div>
 
   <!-- Floor plan preview — shown when a Field Studio project is linked to this contact -->
   <div id="mfs-floorplan-wrap" style="display:none;border-top:1px solid rgba(255,255,255,.07);flex-shrink:0;background:#070f1d;">
@@ -18850,7 +19001,7 @@ window.addEventListener('beforeunload', ()=>{
       <span style="font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:rgba(0,212,170,.7);">📋 Site Questionnaire</span>
       <span id="mfs-pmq-arrow" style="font-size:11px;color:rgba(255,255,255,.3);">▾</span>
     </div>
-    <div id="mfs-pmq-body" style="display:none;padding:0 14px max(24px,env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;height:calc(100% - 44px);overscroll-behavior:contain;">
+    <div id="mfs-pmq-body" style="display:none;padding:0 14px max(24px,env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;max-height:65vh;overscroll-behavior:contain;">
 
       <!-- SECTION: Site & Access -->
       <div style="font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3);margin:10px 0 6px;">Site &amp; Access</div>
@@ -23347,6 +23498,8 @@ function fsRenderCanvas(){
         'Selected';
       if(selLbl) selLbl.textContent=selName;
       selBar.style.display='flex';
+      // Store the selected id on the bar so the delete button is reliable
+      selBar.dataset.selectedId=_fsSelected;
     } else {
       selBar.style.display='none';
     }
@@ -23807,12 +23960,28 @@ function fsBindCanvasEvents(svg){
   var isTouchPanning=false, isTouchRectDragging=false;
   var touchRectStart=null, touchWallStartSet=false;
   var lastTap=0;
+  var _holdTimer=null;
+
+  // Wire delete buttons via JS so they fire before any canvas handler
+  (function(){
+    var selDelBtn=document.getElementById('fs-sel-bar') && document.querySelector('#fs-sel-bar button');
+    var toolDelBtn=document.getElementById('fst-delete-sel');
+    function _doDelete(e){
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      var bar=document.getElementById('fs-sel-bar');
+      if(bar&&bar.dataset.selectedId) _fsSelected=bar.dataset.selectedId;
+      fsDeleteSelected();
+    }
+    if(selDelBtn){ selDelBtn.addEventListener('pointerdown',_doDelete,true); selDelBtn.addEventListener('click',_doDelete,true); }
+    if(toolDelBtn){ toolDelBtn.addEventListener('pointerdown',_doDelete,true); toolDelBtn.addEventListener('click',_doDelete,true); }
+  })();
 
   svg.addEventListener('touchstart',function(evt){
     evt.preventDefault(); // critical: blocks pull-to-refresh AND default scroll
     var root=$f('fs-canvas-root');
 
     if(evt.touches.length===2){
+      clearTimeout(_holdTimer); _holdTimer=null;
       isTouchPanning=false; isTouchRectDragging=false;
       var t0=evt.touches[0],t1=evt.touches[1];
       lastDist=Math.hypot(t1.clientX-t0.clientX,t1.clientY-t0.clientY);
@@ -23821,6 +23990,16 @@ function fsBindCanvasEvents(svg){
 
     var touch=evt.touches[0];
     var pt=_fsSvgPt(svg,touch.clientX,touch.clientY);
+
+    // Hold-to-delete: after 800ms hold on a selected/hovered item, delete it
+    clearTimeout(_holdTimer);
+    _holdTimer=setTimeout(function(){
+      _holdTimer=null;
+      var el=document.elementFromPoint(touch.clientX,touch.clientY);
+      var el2=el&&el.closest('[data-id]');
+      if(el2){ _fsSelected=el2.getAttribute('data-id'); }
+      if(_fsSelected){ fsDeleteSelected(); if(typeof toast==='function') toast('Deleted'); }
+    },800);
 
     // If a measurement chip is armed, place it here
     if(typeof fsCheckMeasArmed==='function'&&fsCheckMeasArmed(pt.x,pt.y)) return;
@@ -23872,6 +24051,7 @@ function fsBindCanvasEvents(svg){
 
   svg.addEventListener('touchmove',function(evt){
     evt.preventDefault();
+    clearTimeout(_holdTimer); _holdTimer=null;
     var root=$f('fs-canvas-root');
 
     if(evt.touches.length===2&&lastDist!==null){
@@ -23903,23 +24083,39 @@ function fsBindCanvasEvents(svg){
 
   svg.addEventListener('touchend',function(evt){
     evt.preventDefault();
+    clearTimeout(_holdTimer); _holdTimer=null;
     var root=$f('fs-canvas-root');
 
     if(evt.touches.length<2) lastDist=null;
 
     if(isTouchPanning){
       isTouchPanning=false;
-      // Check for double-tap on marker
       var now=Date.now();
-      if(now-lastTap<300&&evt.changedTouches.length===1){
+      if(evt.changedTouches.length===1){
         var touch=evt.changedTouches[0];
-        var target=document.elementFromPoint(touch.clientX,touch.clientY);
-        var el=target&&target.closest('[data-id]');
-        if(el){
-          var id=el.getAttribute('data-id');
-          var fl=_fsCurFloor();
-          var marker=fl.markers.find(function(m){return m.id===id;});
-          if(marker&&marker.openingId) fsOpenOpening(marker.openingId);
+        var movedX=Math.abs(touch.clientX-touchPanStart.x);
+        var movedY=Math.abs(touch.clientY-touchPanStart.y);
+        if(movedX<8&&movedY<8){
+          // Single tap — select the item under the finger
+          var target=document.elementFromPoint(touch.clientX,touch.clientY);
+          var el=target&&target.closest('[data-id]');
+          if(el){
+            var tapId=el.getAttribute('data-id');
+            if(now-lastTap<300){
+              // Double-tap on marker — open detail
+              var fl2=_fsCurFloor();
+              var tapMarker=fl2.markers.find(function(m){return m.id===tapId;});
+              if(tapMarker&&tapMarker.openingId) fsOpenOpening(tapMarker.openingId);
+            } else {
+              // Single tap — select
+              _fsSelected=tapId;
+              fsRenderCanvas();
+            }
+          } else {
+            // Tap on empty canvas — deselect
+            _fsSelected=null;
+            fsRenderCanvas();
+          }
         }
       }
       lastTap=now;
@@ -24010,12 +24206,6 @@ window.mfsRenderFloorPlan = function(contactName){
   if(!proj){ wrap.style.display='none'; return; }
   _mfsFpProject = projId;
   _mfsFpFloor = 0;
-  // Strip any placed openings — only real measurements from the sheet are valid
-  if(proj.openings && Object.keys(proj.openings).length){
-    proj.openings = {};
-    var allProj2={}; try{allProj2=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');}catch(e){}
-    if(allProj2[projId]){ allProj2[projId].openings={}; try{localStorage.setItem('awd-fs-projects',JSON.stringify(allProj2));}catch(e){} }
-  }
   wrap.style.display = 'block';
   _mfsFpDraw();
 };
@@ -24273,6 +24463,37 @@ window.fsClearFloor = function(){
   _fsSelected=null;
   fsRenderCanvas(); fsRenderOpenings(); _fsSaveProjects(); _fsSaveCanvas();
   if(typeof toast==='function') toast('Floor cleared');
+};
+
+/* Auto-center: shift all drawing content to be centered in the 800×300 boundary */
+window.fsCenterDrawing = function(){
+  if(!_fsCurrentProject) return;
+  var fl=_fsCurFloor();
+  var total=(fl.walls||[]).length+(fl.markers||[]).length+(fl.rooms||[]).length+(fl.waypoints||[]).length;
+  if(total===0){ if(typeof toast==='function') toast('Nothing to center'); return; }
+  _fsPushHistory();
+
+  // Collect all x/y coordinates
+  var xs=[], ys=[];
+  (fl.walls||[]).forEach(function(w){ xs.push(w.x1,w.x2); ys.push(w.y1,w.y2); });
+  (fl.markers||[]).forEach(function(m){ xs.push(m.x); ys.push(m.y); });
+  (fl.rooms||[]).forEach(function(r){ xs.push(r.x); ys.push(r.y); });
+  (fl.waypoints||[]).forEach(function(pt){ xs.push(pt.x); ys.push(pt.y); });
+
+  if(!xs.length) return;
+  var minX=Math.min.apply(null,xs), maxX=Math.max.apply(null,xs);
+  var minY=Math.min.apply(null,ys), maxY=Math.max.apply(null,ys);
+  var cxDraw=(minX+maxX)/2, cyDraw=(minY+maxY)/2;
+  var dx=400-cxDraw, dy=150-cyDraw; // 800/2=400, 300/2=150
+
+  // Shift all coordinates
+  (fl.walls||[]).forEach(function(w){ w.x1+=dx; w.y1+=dy; w.x2+=dx; w.y2+=dy; });
+  (fl.markers||[]).forEach(function(m){ m.x+=dx; m.y+=dy; });
+  (fl.rooms||[]).forEach(function(r){ r.x+=dx; r.y+=dy; });
+  (fl.waypoints||[]).forEach(function(pt){ pt.x+=dx; pt.y+=dy; });
+
+  fsRenderCanvas(); _fsSaveCanvas();
+  if(typeof toast==='function') toast('Drawing centered');
 };
 
 /* ════════════════════════════════════════
@@ -24929,7 +25150,16 @@ function _fsMeasKind(item){
   return 'window';
 }
 
-function _fsMeasArmChip(idx,item,chip){ /* disabled — chips are display-only */ }
+function _fsMeasArmChip(idx,item,chip){
+  _fsPendingMeasIdx=idx; _fsPendingMeasItem=item;
+  document.querySelectorAll('.fs-meas-chip').forEach(function(c){
+    c.style.boxShadow=''; c.style.background='rgba(99,179,237,.15)';
+  });
+  chip.style.boxShadow='0 0 0 2px #63b3ed';
+  chip.style.background='rgba(99,179,237,.3)';
+  fsSetTool('select',$f('fst-select'));
+  if(typeof toast==='function') toast('Tap the floor plan to place '+_fsMeasLabel(item,idx));
+}
 
 window.fsRenderMeasChips = function(){
   var wrap=$f('fs-meas-chips-wrap');
@@ -24970,7 +25200,7 @@ window.fsRenderMeasChips = function(){
     chip.style.cssText='background:rgba(99,179,237,.15);border:1px solid rgba(99,179,237,.35);color:#63b3ed;border-radius:10px;padding:5px 10px;font-size:11px;cursor:grab;white-space:nowrap;user-select:none;display:flex;align-items:center;gap:5px;transition:all .15s;'
       +(alreadyPlaced?'opacity:.4;':'');
     chip.innerHTML=(kind==='door'?'🚪':'🪟')+' <span>'+esc(lbl)+'</span>'+(alreadyPlaced?' <span style="font-size:9px;color:rgba(255,255,255,.35);">placed</span>':'');
-    chip.title=lbl; chip.style.cursor='default'; chip.draggable=false;
+    chip.title=lbl;
 
     // Desktop drag — carry measIdx + item data
     chip.addEventListener('dragstart',function(evt){
@@ -25028,7 +25258,7 @@ window.fsRenderMeasChips = function(){
 };
 
 /* Place a measurement item onto the canvas at (x,y) */
-window._fsDropMeasurement = function(measIdx, item, x, y){ return; // openings disabled
+window._fsDropMeasurement = function(measIdx, item, x, y){
 
   var p=_fsProjects[_fsCurrentProject]; if(!p) return;
   if(!p.openings) p.openings={};
@@ -25075,7 +25305,11 @@ window._fsDropMeasurement = function(measIdx, item, x, y){ return; // openings d
 };
 
 /* When canvas is tapped while a chip is armed, place the measurement there */
-window.fsCheckMeasArmed = function(x, y){ return false; }; // openings disabled
+window.fsCheckMeasArmed = function(x, y){
+  if(_fsPendingMeasIdx===null||!_fsPendingMeasItem) return false;
+  _fsDropMeasurement(_fsPendingMeasIdx, _fsPendingMeasItem, x, y);
+  return true;
+};
 
 /* Link measurement data to an existing opening row (from drop onto list row) */
 window.fsLinkMeasToOpening = function(openingId){
