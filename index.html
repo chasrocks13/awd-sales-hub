@@ -3928,8 +3928,9 @@ async function _openMeasPrintWindowJsPDF(contactName, arr, photoMap){
     var _fpProjId=null, _fpElements=null, _fpProj=null;
     try{
       var _fpAllProj=JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
+      var _fpCnL=(contactName||'').trim().toLowerCase();
       Object.keys(_fpAllProj).forEach(function(pid){
-        var _pp=_fpAllProj[pid]; if((_pp.contact||_pp.contactName)===contactName){ _fpProjId=pid; _fpProj=_pp; }
+        var _pp=_fpAllProj[pid]; var _ppc=((_pp.contact||_pp.contactName||_pp.name)||'').trim().toLowerCase(); if(_ppc&&_ppc===_fpCnL){ _fpProjId=pid; _fpProj=_pp; }
       });
       if(_fpProjId) _fpElements=JSON.parse(localStorage.getItem('awd-fs-canvas-'+_fpProjId)||'{}');
     }catch(e){}
@@ -24267,8 +24268,9 @@ window.mfsRenderFloorPlan = function(contactName){
   var proj = null, projId = null;
   try{
     var allProj = JSON.parse(localStorage.getItem('awd-fs-projects')||'{}');
+    var _mfsCnL=(contactName||'').trim().toLowerCase();
     Object.keys(allProj).forEach(function(pid){
-      var _p=allProj[pid]; if((_p.contact||_p.contactName) === contactName){ proj=_p; projId=pid; }
+      var _p=allProj[pid]; var _pc=((_p.contact||_p.contactName||_p.name)||'').trim().toLowerCase(); if(_pc&&_pc===_mfsCnL){ proj=_p; projId=pid; }
     });
   }catch(e){}
 
