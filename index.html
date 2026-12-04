@@ -3554,6 +3554,7 @@ function _vmeasRender(contactName, safeId){
 }
 
 function _openMeasPrintReport(contactName){
+  contactName = (contactName||'').trim();
   const arr = getMeasurements(contactName);
   if(typeof _sbPushAllLocalPhotos === 'function') _sbPushAllLocalPhotos().catch(()=>{});
 
